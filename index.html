@@ -2018,6 +2018,9 @@ function vConfig(){
     <button class="btn" onclick="$('#fbk').click()">Importar copia de seguridad</button><input type="file" id="fbk" accept=".json" style="display:none" onchange="importarBackup(this.files[0])">
     <button class="btn" onclick="borrarEjemplos()">Borrar datos de ejemplo</button>
     <button class="btn" style="color:#b91c1c;border-color:#b91c1c" onclick="borrarTodo()">Borrar todo</button></div></div>
+  ${typeof SES!=='undefined'&&SES&&esAdmin()?`<div class="card"><h2 style="margin-top:0">🛟 Datos anteriores de este equipo</h2>
+    <p>Lo que este equipo tenía cargado <b>antes de usar la nube</b> sigue guardado acá y nunca se borra. Si algo de eso no aparece en la nube, podés recuperarlo.</p>
+    <button class="btn" onclick="rescateLocal()">Recuperar los datos que este equipo tenía antes de la nube</button></div>`:''}
   <div class="card"><h2 style="margin-top:0">Institución y rotación de guardias</h2><div class="grid g4">
     <div class="f" style="grid-column:1/-1"><label>Nombre de la institución (encabezados e impresiones)</label><input id="cfI" value="${h(c.institucion)}"></div>
     ${GUARDIAS.map(g=>`<div class="f"><label>Un día que trabajó la Guardia ${g}</label><input type="date" id="cfR${g}" value="${c.rotacion[g]||''}"></div>`).join('')}
@@ -2839,6 +2842,49 @@ function iniciarTiempoReal(){
 }
 window.addEventListener('online', () => { estadoSync(); if (SES){ enviar().then(traer); } });
 window.addEventListener('offline', estadoSync);
+
+/* ---------- Rescate de los datos locales anteriores a la nube ---------- */
+const NOMBRES_COL = {personal:'personas', horas:'horas extras', francos:'francos', licencias:'licencias', capacitaciones:'capacitaciones', carpetas:'carpetas médicas', cambios:'cambios de guardia', novedades:'novedades', importaciones:'importaciones'};
+function faltantesLocal(viejo){
+  const f = {}; let total = 0;
+  for (const col of COLS){ const ids = new Set((DB[col]||[]).map(x=>x.id)); f[col] = (viejo[col]||[]).filter(x => x && x.id && !ids.has(x.id)); total += f[col].length; }
+  f.asistencia = Object.keys(viejo.asistencia||{}).filter(k => !(k in (DB.asistencia||{}))); total += f.asistencia.length;
+  return {f, total};
+}
+let RESCATE = null;
+async function rescateLocal(){
+  if (!esAdmin()) return toast('Solo el administrador puede recuperar datos.','e');
+  const viejo = await Store.get('data');
+  if (!viejo || !viejo.personal) return toast('Este equipo no tiene datos guardados de antes de la nube.');
+  RESCATE = migrar(JSON.parse(JSON.stringify(viejo)));
+  const {f, total} = faltantesLocal(RESCATE);
+  const lista = [...COLS.filter(c=>f[c].length).map(c=>`<li>${f[c].length} ${NOMBRES_COL[c]}</li>`), f.asistencia.length?`<li>${f.asistencia.length} marcas de asistencia</li>`:''].join('');
+  modal(`<h2>🛟 Datos anteriores de este equipo</h2>
+    <p>En este equipo hay una copia de antes de la nube con <b>${RESCATE.personal.length} personas</b>.</p>
+    ${total ? `<p>Comparando con la nube, estos datos <b>no están en la nube</b>:</p><ul>${lista}</ul>
+      <div class="warn">Al agregarlos <b>no se reemplaza ni se borra nada</b> de la nube: solo se suman los que faltan. Ojo: si alguno se borró a propósito en la nube, va a volver a aparecer. Si tenés dudas, primero descargá la copia.</div>`
+      : `<div class="okbox">Todo lo que tenía este equipo ya está en la nube. No hace falta recuperar nada.</div>`}
+    <div class="acc"><button class="btn" onclick="cerrarModal()">Cerrar</button>
+    <button class="btn" onclick="descargarRescate()">Descargar copia (.json)</button>
+    ${total?`<button class="btn p" onclick="subirRescate()">Agregar a la nube lo que falta</button>`:''}</div>`);
+}
+function descargarRescate(){
+  if (!RESCATE) return;
+  descargar(`datos_anteriores_${hoy()}.json`, JSON.stringify(RESCATE, null, 1), 'application/json');
+  toast('Copia descargada.','ok');
+}
+async function subirRescate(){
+  if (!RESCATE || !esAdmin()) return;
+  const {f, total} = faltantesLocal(RESCATE);
+  for (const col of COLS) DB[col] = (DB[col]||[]).concat(f[col]);
+  for (const k of f.asistencia) DB.asistencia[k] = RESCATE.asistencia[k];
+  cerrarModal();
+  await Store.set(claveDatos(), JSON.parse(JSON.stringify(DB)));
+  render(); detectarCambios(); await guardarSync(); estadoSync();
+  toast(`Se agregaron ${total} registros. Enviando a la nube…`);
+  await enviar(); estadoSync();
+  if (!pendientes()) toast('¡Listo! Los datos recuperados ya están en la nube.','ok');
+}
 
 /* ---------- Usuarios (solo administrador) ---------- */
 let USU = {perfiles:[], invitaciones:[], cargando:false, error:''};
