@@ -2600,8 +2600,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
    ===================================================== */
 // >>> Completar con los datos de tu proyecto (Supabase → Project Settings → API) <<<
 const NUBE = window.NUBE_CONFIG || {
-  url: 'PEGAR_AQUI_LA_PROJECT_URL',        // ej.: https://abcdxyz.supabase.co
-  key: 'PEGAR_AQUI_LA_ANON_PUBLIC_KEY'     // la clave "anon public" (es pública; la seguridad la dan los permisos de la base)
+  url: 'https://gykwbupdjdaazheqmrty.supabase.co',        // ej.: https://abcdxyz.supabase.co
+  key: 'sb_publishable_3vLrHJGRwQ15n1iM__uPnA_JXnmXWuk'     // la clave "anon public" (es pública; la seguridad la dan los permisos de la base)
 };
 const LIB_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
 const nubeConfigurada = () => /^https:\/\/.+/.test(NUBE.url) && NUBE.key && NUBE.key.length > 30 && !/PEGAR_AQUI/.test(NUBE.url + NUBE.key);
