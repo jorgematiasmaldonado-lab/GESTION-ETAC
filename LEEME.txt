@@ -12,7 +12,7 @@ PRIMEROS PASOS
 - Configuración: revisá la fecha de rotación de cada guardia (viene cargada B = 03/11/2026, A = 02/11, C = 04/11).
 - Personal: ya están cargadas las 3 guardias tomadas de las planillas. Completá DNI, cargo, etc.
   Si alguien traía horas extras acumuladas en papel, cargalas en "Horas extras acumuladas antes de usar el sistema".
-- Licencia anual > Importar archivo: elegí "Licencias_26-27_Guardia_A.csv" (incluido) o el PDF del cronograma.
+- Licencia anual > Importar archivo: elegí la planilla (Excel o CSV) o el PDF del cronograma.
 - Configuración > "Borrar datos de ejemplo" cuando termines de probar.
 
 NOVEDADES DE LA VERSIÓN 2
