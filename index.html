@@ -3,7 +3,7 @@
   ============================================================
   Sistema de Gestión de Personal – ETAC
   (Equipo Técnico de Acción ante Catástrofes)
-  Versión 4.0 – Noviembre 2026
+  Versión 5.0 – Noviembre 2026
 
   Autor: Maldonado Jorge Matias – JMM Gestiones & Tecnología
   Contacto: WhatsApp 3541 633175 · jorgematiasmaldonado@gmail.com
@@ -406,6 +406,8 @@ const CODIGOS_INICIALES = [
   {sigla:'CG', nombre:'Cambio de guardia', color:'#fef9c3', texto:'#854d0e', tecla:'g'},
   {sigla:'PASIVA', nombre:'Guardia pasiva', color:'#e0f2fe', texto:'#075985', tecla:'s'},
   {sigla:'CAP', nombre:'Capacitación / taller', color:'#ccfbf1', texto:'#115e59', tecla:'t'},
+  {sigla:'RET', nombre:'Se retiró de la guardia', color:'#fde68a', texto:'#78350f', tecla:'r'},
+  {sigla:'AUS', nombre:'Ausente sin aviso', color:'#fecaca', texto:'#7f1d1d', tecla:'x'},
   {sigla:'—', nombre:'No corresponde', color:'#f3f4f6', texto:'#6b7280', tecla:'-'}
 ];
 const PERSONAL_INICIAL = {
@@ -417,13 +419,14 @@ function datosIniciales(){
   const db = {
     version: 1,
     personal: [], asistencia: {}, horas: [], francos: [], licencias: [], capacitaciones: [],
-    carpetas: [], cambios: [], novedades: [], importaciones: [],
+    carpetas: [], cambios: [], novedades: [], importaciones: [], talleres: [], articulos: [], otorgados: [],
     config: {
       institucion: 'ETAC - Equipo Técnico de Acción ante Catástrofes',
       rotacion: { A: '2026-11-02', B: '2026-11-03', C: '2026-11-04' },
       codigos: CODIGOS_INICIALES.map(c => ({...c})),
       feriados: [...FERIADOS_INICIALES],
-      minPresentes: 12, maxLicencia: 3, horaGuardia: '08:00', diasLicMedica: 10, ultimoBackup: null
+      minPresentes: 12, maxLicencia: 3, horaGuardia: '08:00', diasLicMedica: 10, ultimoBackup: null,
+      venceFranco: {horas:2, jefe:2, taller:2, jefatura:2}, carreraMed: 180, carreraAviso: 150, artAnios: 2
     }
   };
   for (const g of GUARDIAS) PERSONAL_INICIAL[g].forEach(n => db.personal.push(nuevaPersona({nombre:n, guardia:g})));
@@ -484,10 +487,12 @@ function habiles(a, b, fer){ // días hábiles (lun-vie sin feriados) entre a y 
 function saldo(pid){
   const p = persona(pid);
   const min = (p?.saldoInicialMin||0) + DB.horas.filter(x => x.personaId===pid && !x.anulado).reduce((s,x)=>s+x.min,0);
-  const ganados = Math.floor(min/1440), tomados = DB.francos.filter(x=>x.personaId===pid).length;
-  return { min, ganados, tomados, disp: ganados - tomados, resto: 1440 - mod(min,1440), avance: mod(min,1440) };
+  const e = estadoFrancos(pid); const porTipo = {}; e.vig.forEach(c => porTipo[c.tipo] = (porTipo[c.tipo]||0) + 1);
+  return { min, ganados: e.cr.filter(c=>c.tipo==='horas').length, otros: e.cr.filter(c=>c.tipo!=='horas').length, total: e.cr.length, tomados: e.fr.length,
+    vencidos: e.venc.length, disp: e.vig.length - e.deuda, porTipo, prox: e.vig.filter(c=>c.vence).sort(porVence)[0], resto: 1440 - mod(min,1440), avance: mod(min,1440) };
 }
-function licDe(lic){ const fer = feriadoSet(); const usados = lic.franjas.reduce((s,f)=>s+habiles(f.desde,f.hasta,fer),0); return {usados, restantes:(+lic.disponibles||0)-usados}; }
+function licDe(lic){ const fer = feriadoSet(); const usados = lic.franjas.reduce((s,f)=>s+habiles(f.desde,f.hasta,fer),0); const extra = extraLA(lic); return {usados, extra, restantes:(+lic.disponibles||0)+extra-usados}; }
+const dispLA = l => { const x = extraLA(l); return x ? `${l.disponibles} + ${x} estímulo` : l.disponibles; };
 function licenciaEn(pid, f){ return DB.licencias.some(l => l.personaId===pid && l.franjas.some(x => inRange(f,x.desde,x.hasta))); }
 const finCarpeta = c => addD(c.inicio, Math.max(1,+c.dias||1)-1);
 function carpetaEn(pid, f){ return DB.carpetas.find(c => c.personaId===pid && inRange(f, c.inicio, finCarpeta(c))); }
@@ -496,7 +501,8 @@ function celda(pid, f){ // código efectivo de una casilla de asistencia
   const r = DB.asistencia[kAs(pid,f)];
   if (r && r.cod) return {...r};
   if (licenciaEn(pid,f)) return {cod:'LA', auto:true};
-  if (carpetaEn(pid,f)) return {cod:'CM', sug:true};
+  const ar = articuloEn(pid,f); if (ar) return {cod:ar.art, auto:true, art:true};
+  const cp = carpetaEn(pid,f); if (cp) return {cod: claseCarpeta(cp)==='ART' ? 'ART' : 'CM', sug:true};
   return {cod:''};
 }
 function periodos(){ const s = new Set([...DB.licencias.map(l=>l.periodo), ...(DB.config.periodosExtra||[])]); const y = new Date().getFullYear(); s.add(`${y}-${y+1}`); s.add(`${y-1}-${y}`); return [...s].sort().reverse(); }
@@ -506,7 +512,7 @@ function periodos(){ const s = new Set([...DB.licencias.map(l=>l.periodo), ...(D
    ===================================================== */
 const VISTAS = [
   ['inicio','Inicio'],['personal','Personal'],['asistencia','Asistencia'],['horas','Horas extras'],['francos','Francos'],
-  ['licencias','Licencia anual'],['capacitaciones','Capacitaciones'],['carpetas','Carpetas médicas'],['informes','Informes'],
+  ['licencias','Licencia anual'],['articulos','Artículos'],['capacitaciones','Capacitaciones'],['talleres','Talleres'],['carpetas','Carpetas médicas'],['informes','Informes'],
   ['novedades','Novedades'],['config','Configuración'],['acerca','Acerca de']
 ];
 let vista = 'inicio';
@@ -518,7 +524,7 @@ function render(){
   $('#nombreInst').textContent = DB.config.institucion;
   bannerBackup();
   const fn = { inicio:vInicio, personal:vPersonal, asistencia:vAsistencia, horas:vHoras, francos:vFrancos, licencias:vLicencias,
-    capacitaciones:vCapacitaciones, carpetas:vCarpetas, informes:vInformes, usuarios:vUsuarios, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
+    capacitaciones:vCapacitaciones, talleres:vTalleres, articulos:vArticulos, carpetas:vCarpetas, informes:vInformes, usuarios:vUsuarios, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
   $('#main').innerHTML = fn();
   if (vista==='asistencia') initGrilla();
   if (vista==='licencias' && UI.licTab==='importar') initDropzone();
@@ -655,7 +661,10 @@ function vInicio(){
     <div class="stat a"><div class="n">${cg.length}</div><div class="l">Cambios de guardia sin devolver</div>${li(cg,c=>`<li>${h(nombreP(c.personaId))} ↔ ${h(nombreP(c.conId))}${c.devolucion?' – devuelve '+fmt(c.devolucion):''}</li>`)}</div>
     <div class="stat c"><div class="n">${caps.length}</div><div class="l">Próximas capacitaciones</div>${li(caps,c=>`<li>${fmt(c.fecha)}: ${h(c.tema)}</li>`)}</div>
     <div class="stat r"><div class="n">${certP.length}</div><div class="l">Certificados médicos pendientes</div>${li(certP,c=>`<li>${h(nombreP(c.personaId))} (desde ${fmt(c.inicio)})</li>`)}</div>
-    ${(()=>{ const lp = lmPendientes(ids); return `<div class="stat r"><div class="n">${lp.length}</div><div class="l">Licencias médicas sin homologar (más de ${umbralLM()} días)</div>${li(lp,({p,e})=>`<li>${h(p.nombre)}: ${e.dias} días – ${e.homo}</li>`)}</div>`; })()}
+    ${(()=>{ const ah = DB.articulos.filter(a=>ids.has(a.personaId) && a.inicio && !ARTS[a.art]?.trabaja && inRange(t,a.inicio,finArt(a))); return `<div class="stat a"><div class="n">${ah.length}</div><div class="l">De artículo hoy</div>${li(ah,a=>`<li>${h(nombreP(a.personaId))}: ${h(a.art)} – vuelve ${fmt(addD(finArt(a),1))}</li>`)}</div>`; })()}
+    ${(()=>{ const pv = ps.flatMap(p=>{ const e = estadoFrancos(p.id); return e.vig.filter(c=>c.vence && diffD(t,c.vence)<=15).map(c=>({p,c})); }).sort((a,b)=>a.c.vence.localeCompare(b.c.vence)); return `<div class="stat a"><div class="n">${pv.length}</div><div class="l">Francos que vencen en 15 días</div>${li(pv,x=>`<li>${h(x.p.nombre)}: ${TIPOS_FR[x.c.tipo]} – ${fmt(x.c.vence)}</li>`)}</div>`; })()}
+    ${(()=>{ const ac = alertasCarrera(ids), ai = artIncapacidad(ids); return ac.length||ai.length ? `<div class="stat r"><div class="n">${ac.length+ai.length}</div><div class="l">Alertas de carrera (${topeCarrera()} días) y ART</div>${li([...ac.map(x=>`${h(x.p.nombre)}: ${x.d}/${topeCarrera()} días`), ...ai.map(x=>`${h(x.p.nombre)}: ART ${x.e.incap?'– incapacidad laboral':'– cumple '+aniosART()+' años el '+fmt(x.e.limite)}`)], x=>`<li>${x}</li>`)}</div>` : ''; })()}
+    ${(()=>{ const lp = lmPendientes(ids); return `<div class="stat r"><div class="n">${lp.length}</div><div class="l">Licencias médicas sin homologar (${umbralLM()} días o más)</div>${li(lp,({p,e})=>`<li>${h(p.nombre)}: ${e.dias} días – ${e.homo}</li>`)}</div>`; })()}
   </div>
   <h2>Vista por guardia</h2>
   <div class="grid g3" style="align-items:start">${gsVisibles().map(g=>{ const mi = ps.filter(p=>guardiaEn(p,t)===g); return grupo('ini-'+g, tituloG(g), mi.length,
@@ -702,6 +711,8 @@ function editarPersona(id){
     <div class="f"><label>Fecha de ingreso</label><input type="date" id="pi" value="${h(p.ingreso)}"></div>
     <div class="f"><label>Estado</label><select id="pa"><option value="1" ${p.activo?'selected':''}>Activo</option><option value="0" ${!p.activo?'selected':''}>Inactivo</option></select></div>
     <div class="f"><label>Horas extras acumuladas antes de usar el sistema</label><div class="row"><input type="number" min="0" id="psh" style="width:90px" value="${Math.floor(s/60)}"> h <input type="number" min="0" max="59" id="psm" style="width:80px" value="${s%60}"> min</div><div class="muted">Saldo que traía de las planillas en papel (ya descontados los francos que se tomó).</div></div>
+    <div class="f"><label><input type="checkbox" id="pj" ${esJefe(p)?'checked':''}> Es <b>jefe de guardia</b> (recibe 1 franco por mes)</label><div class="row" style="margin-top:4px"><span class="muted">desde</span><input type="month" id="pjd" value="${h((p.jefes||[]).find(j=>!j.hasta)?.desde || hoy().slice(0,7))}"></div></div>
+    <div class="f"><label>Días ya usados antes del sistema</label><div class="row"><input type="number" min="0" id="pdm" style="width:90px" value="${+p.diasMedPrev||0}"> carpeta/licencia médica <input type="number" min="0" id="pda" style="width:90px" value="${+p.diasARTPrev||0}"> ART</div><div class="muted">Para el contador de ${topeCarrera()} días de toda la carrera.</div></div>
   </div>
   <div class="f"><label>Observaciones</label><textarea id="po">${h(p.obs)}</textarea></div>
   <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarPersona('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarPersona('${id||''}')">Guardar</button></div>`);
@@ -712,15 +723,18 @@ function guardarPersona(id){
   if (!p){ p = nuevaPersona({nombre, guardia:val('pg')}); DB.personal.push(p); }
   const g = val('pg');
   if (id && g !== p.guardia){ p.historialGuardia = p.historialGuardia || [{guardia:p.guardia, desde:'2000-01-01'}]; p.historialGuardia.push({guardia:g, desde: val('pgd')||hoy()}); }
-  Object.assign(p, { nombre, dni:val('pd').trim(), guardia:g, cargo:val('pc').trim(), tel:val('pt').trim(), ingreso:val('pi'), activo: val('pa')==='1', obs:val('po'), saldoInicialMin: (+val('psh')||0)*60 + (+val('psm')||0) });
+  Object.assign(p, { nombre, dni:val('pd').trim(), guardia:g, cargo:val('pc').trim(), tel:val('pt').trim(), ingreso:val('pi'), activo: val('pa')==='1', obs:val('po'), saldoInicialMin: (+val('psh')||0)*60 + (+val('psm')||0), diasMedPrev: +val('pdm')||0, diasARTPrev: +val('pda')||0 });
+  p.jefes = p.jefes || []; const jAct = p.jefes.find(j=>!j.hasta); const jd = val('pjd') || hoy().slice(0,7);
+  if ($('#pj').checked){ if (!jAct) p.jefes.push({desde: jd, hasta:''}); else jAct.desde = jd; }
+  else if (jAct){ if (jAct.desde > hoy().slice(0,7)) p.jefes = p.jefes.filter(j=>j!==jAct); else jAct.hasta = hoy().slice(0,7); }
   save(); cerrarModal(); render(); toast('Datos guardados','ok');
 }
 async function borrarPersona(id){
-  const n = DB.horas.filter(x=>x.personaId===id).length + DB.francos.filter(x=>x.personaId===id).length + DB.licencias.filter(x=>x.personaId===id).length + DB.carpetas.filter(x=>x.personaId===id).length;
+  const n = ['horas','francos','licencias','carpetas','talleres','articulos','otorgados'].reduce((k,c)=>k+DB[c].filter(x=>x.personaId===id).length,0);
   if (n && !(await confirmar(`Esta persona tiene ${n} registros. Si la eliminás se borran también. Para conservar el historial conviene marcarla como "Inactivo". ¿Eliminar igual?`))) return;
   if (!n && !(await confirmar('¿Eliminar esta persona?'))) return;
   DB.personal = DB.personal.filter(p=>p.id!==id);
-  ['horas','francos','licencias','carpetas','cambios','novedades'].forEach(k => DB[k] = DB[k].filter(x=>x.personaId!==id));
+  ['horas','francos','licencias','carpetas','cambios','novedades','talleres','articulos','otorgados'].forEach(k => DB[k] = DB[k].filter(x=>x.personaId!==id));
   Object.keys(DB.asistencia).forEach(k=>{ if (k.startsWith(id+'|')) delete DB.asistencia[k]; });
   DB.capacitaciones.forEach(c=>delete c.asistentes[id]);
   save(); cerrarModal(); render();
@@ -770,16 +784,22 @@ function ficha(id){
   ${p.obs?`<p class="muted">${h(p.obs)}</p>`:''}
   <div class="grid g4">
     <div class="stat"><div class="n">${minHM(s.min)}</div><div class="l">Horas extras acumuladas${p.saldoInicialMin?` (incluye ${minHM(p.saldoInicialMin)} de saldo inicial)`:''}</div></div>
-    <div class="stat v"><div class="n">${s.disp}</div><div class="l">Francos disponibles (${s.ganados} ganados − ${s.tomados} tomados)</div></div>
+    <div class="stat v"><div class="n">${s.disp}</div><div class="l">Francos disponibles (${s.total} obtenidos − ${s.tomados} tomados${s.vencidos?` − ${s.vencidos} vencidos`:''})${Object.keys(s.porTipo).length?'<br>'+Object.entries(s.porTipo).map(([k,v])=>`${TIPOS_FR[k]}: ${v}`).join(' · '):''}${s.prox?`<br>Próximo vence el ${fmt(s.prox.vence)}`:''}</div></div>
     <div class="stat a"><div class="n">${minHM(s.resto)}</div><div class="l">Faltan para el próximo franco</div><div class="bar ${s.avance>=1200?'ok':''}"><div style="width:${s.avance/14.4}%"></div></div></div>
     <div class="stat r"><div class="n">${diasCM(mth)} / ${diasCM(y)}</div><div class="l">Días de carpeta médica (mes / año)</div></div>
+  </div>
+  <div class="grid g3" style="margin-top:8px">
+    <div class="stat ${diasCarrera(id)>=topeCarrera()?'r':diasCarrera(id)>=avisoCarrera()?'a':''}"><div class="n">${diasCarrera(id)} / ${topeCarrera()}</div><div class="l">Días de carpeta + licencia médica en toda la carrera${+p.diasMedPrev?` (incluye ${p.diasMedPrev} previos)`:''}</div></div>
+    <div class="stat ${episodiosART(id).some(e=>e.incap)?'r':''}"><div class="n">${diasART(id)}</div><div class="l">Días de ART (no tienen límite)${episodiosART(id).some(e=>e.incap)?'<br><b>Incapacidad laboral</b>':''}</div></div>
+    <div class="stat c"><div class="n">${DB.talleres.filter(t=>t.personaId===id).length}</div><div class="l">Talleres dictados${talleresPorTema(id).length?'<br>'+talleresPorTema(id).map(g=>`${h(g.tema)}: ${g.ts.length}`).join(' · '):''}</div></div>
   </div>
   <h3>Asistencia ${y}</h3><div>${Object.keys(cuenta).length?Object.entries(cuenta).map(([k,v])=>`<span class="tag" style="margin:2px">${h(k)}: ${v}</span>`).join(''):'<span class="muted">Sin registros.</span>'}</div>
   <h3>Formularios de horas extras (suman al saldo)</h3>
   ${hs.length?`<div class="tbl-wrap"><table class="tbl"><tr><th>Fecha</th><th>Tipo</th><th>Horario</th><th class="num">Tiempo</th><th>Motivo</th><th>N.º form.</th></tr>${hs.map(x=>`<tr class="${x.anulado?'anul':''}"><td>${fmt(x.fecha)}</td><td>${tipoHora(x.tipo)}</td><td>${horarioH(x)}</td><td class="num">${tiempoH(x)}</td><td>${h(x.motivo)}${x.anulado?` (ANULADO: ${h(x.motivoAnulacion)})`:''}</td><td>${h(x.nroForm)}</td></tr>`).join('')}</table></div>`:'<p class="muted">Sin formularios.</p>'}
-  <h3>Francos compensatorios tomados</h3>${fr.length?`<p>${fr.map(x=>`${fmt(x.fecha)}${x.forzado?' (forzado)':''}`).join(' · ')}</p>`:'<p class="muted">Ninguno.</p>'}
-  <h3>Licencia anual</h3>${li.length?li.map(l=>{const c=licDe(l); return `<p><b>${h(l.periodo)}</b>: ${l.disponibles} disponibles · ${c.usados} usados · <b>${c.restantes} restantes</b><br>${l.franjas.map((f,i)=>`${i+1}.ª franja: ${fmt(f.desde)} – ${fmt(f.hasta)}`).join(' · ')}</p>`;}).join(''):'<p class="muted">Sin licencias cargadas.</p>'}
-  <h3>Carpetas médicas</h3>${ca.length?`<div class="tbl-wrap"><table class="tbl"><tr><th>Desde</th><th>Hasta</th><th class="num">Días</th><th>Tipo</th><th>Certificado</th></tr>${ca.map(c=>`<tr><td>${fmt(c.inicio)}</td><td>${fmt(finCarpeta(c))}</td><td class="num">${c.dias}</td><td>${h(c.tipo)}</td><td>${c.presento?'Presentado':'<span class="tag r">Pendiente</span>'} ${h(c.nroCert)} ${badgeLM(c)}</td></tr>`).join('')}</table></div>`:'<p class="muted">Ninguna.</p>'}
+  <h3>Francos compensatorios</h3>${(()=>{ const e = estadoFrancos(id); return e.cr.length||e.fr.length ? `<div class="tbl-wrap"><table class="tbl"><tr><th>Obtenido</th><th>Tipo</th><th>Detalle</th><th>Vence</th><th>Estado</th></tr>${e.cr.slice().reverse().map(c=>{ const f = c.usado && DB.francos.find(x=>x.id===c.usado); return `<tr><td>${fmt(c.fecha)}</td><td>${TIPOS_FR[c.tipo]}</td><td>${h(c.det)}</td><td>${c.vence?fmt(c.vence):'No vence'}</td><td>${f?`Tomado el ${fmt(f.fecha)}`:c.vence&&c.vence<hoy()?'<span class="tag r">Vencido</span>':c.fecha>hoy()?'Todavía no':'<span class="tag v">Disponible</span>'}</td></tr>`; }).join('')}${e.fr.filter(f=>!e.asign[f.id]).map(f=>`<tr><td>—</td><td colspan="3">Franco tomado el ${fmt(f.fecha)} sin saldo</td><td><span class="tag r">Debe</span></td></tr>`).join('')}</table></div>` : '<p class="muted">Ninguno.</p>'; })()}
+  <h3>Licencia anual</h3>${li.length?li.map(l=>{const c=licDe(l); return `<p><b>${h(l.periodo)}</b>: ${dispLA(l)} disponibles · ${c.usados} usados · <b>${c.restantes} restantes</b><br>${l.franjas.map((f,i)=>`${i+1}.ª franja: ${fmt(f.desde)} – ${fmt(f.hasta)}`).join(' · ')}</p>`;}).join(''):'<p class="muted">Sin licencias cargadas.</p>'}
+  <h3>Artículos</h3>${(()=>{ const as = DB.articulos.filter(a=>a.personaId===id).sort((a,b)=>String(b.inicio).localeCompare(String(a.inicio))); return as.length?`<div class="tbl-wrap"><table class="tbl"><tr><th>Artículo</th><th>Desde</th><th>Hasta</th><th class="num">Días</th><th>Detalle</th></tr>${as.map(a=>`<tr><td>${h(ARTS[a.art]?.n||a.art)}</td><td>${a.inicio?fmt(a.inicio):'—'}</td><td>${a.inicio?fmt(finArt(a)):'—'}</td><td class="num">${a.dias}</td><td>${h([ARTS[a.art]?.subs?reglaArt(a).t:'', a.modalidad, a.familiar, a.art==='55G'?'Sumada a licencia '+a.periodo:''].filter(Boolean).join(' · '))}</td></tr>`).join('')}</table></div>`:'<p class="muted">Ninguno.</p>'; })()}
+  <h3>Carpetas médicas, licencias médicas y ART</h3>${ca.length?`<div class="tbl-wrap"><table class="tbl"><tr><th>Desde</th><th>Hasta</th><th class="num">Días</th><th>Tipo</th><th>Certificado</th></tr>${ca.map(c=>`<tr><td>${fmt(c.inicio)}</td><td>${fmt(finCarpeta(c))}</td><td class="num">${c.dias}</td><td>${h(etiquetaCarpeta(c))}${(c.ext||[]).length?` <span class="muted">(${c.ext.length} extensión/es)</span>`:''}</td><td>${c.presento?'Presentado':'<span class="tag r">Pendiente</span>'} ${h(c.nroCert)} ${badgeLM(c)}</td></tr>`).join('')}</table></div>`:'<p class="muted">Ninguna.</p>'}
   <h3>Capacitaciones (${horasCap} h)</h3>${cp.length?`<p>${cp.map(c=>`${fmt(c.fecha)} – ${h(c.tema)} (${estadoCap(c.asistentes[id])})`).join('<br>')}</p>`:'<p class="muted">Ninguna.</p>'}
   ${printFoot()}`, 'xl');
 }
@@ -802,10 +822,10 @@ function vAsistencia(){
     const cnt = {};
     const tds = fechas.map(f => {
       if (guardiaEn(p,f)!==g) return `<td><button class="cel nc" disabled>×</button></td>`;
-      const c = celda(p.id,f); const cd = codigo(c.cod);
+      const c = celda(p.id,f); const cd = codigo(c.cod) || (c.art ? {color:'#fce7f3', texto:'#9d174d', nombre: ARTS[c.cod]?.n} : null);
       if (c.cod && !c.sug) cnt[c.cod]=(cnt[c.cod]||0)+1;
       const style = cd && c.cod ? `background:${cd.color};color:${cd.texto}` : '';
-      const tip = [cd?.nombre, c.auto?'(automático por licencia)':'', c.sug?'(sugerido: tiene carpeta médica)':'', c.nota, c.conId?'con '+nombreP(c.conId):''].filter(Boolean).join(' – ');
+      const tip = [cd?.nombre, c.auto?(c.art?'(automático por artículo)':'(automático por licencia)'):'', c.sug?'(sugerido: tiene carpeta médica)':'', c.nota, c.conId?'con '+nombreP(c.conId):''].filter(Boolean).join(' – ');
       return `<td><button class="cel ${c.auto?'auto':''} ${c.sug?'sug':''}" style="${style}" data-p="${p.id}" data-f="${f}" title="${h(tip)}">${h(c.cod)}${c.sug?'?':''}${c.nota||c.conId?'<span class="dot"></span>':''}</button></td>`;
     }).join('');
     return `<tr><td class="nro">${i+1}</td><td class="nom">${h(p.nombre)}</td>${tds}<td class="tot">${Object.entries(cnt).map(([k,v])=>`${k}:${v}`).join(' ')}</td></tr>`;
@@ -826,7 +846,7 @@ function vAsistencia(){
   <p class="muted noprint" style="margin:0 0 10px">Hacé clic en una casilla o usá el teclado: ${cods.filter(c=>c.tecla).map(c=>`<b>${h(c.tecla.toUpperCase())}</b>=${h(c.sigla)}`).join(' · ')} · <b>Supr</b>=borrar · <b>Enter</b>=detalle · flechas para moverse.</p>
   ${printHead('')}
   ${grupo('asis-plan', `${MESES[m].toUpperCase()} ${y} - GUARDIA "${g}"`, per.length+' personas', tabla)}
-  <div class="leyenda" style="margin-top:10px">${cods.map(c=>`<span><b style="background:${c.color};color:${c.texto}">${h(c.sigla)}</b>${h(c.nombre)}</span>`).join('')}<span class="muted">· En cursiva: completado automáticamente por licencia (LA) o sugerido por carpeta médica (CM?).</span></div>
+  <div class="leyenda" style="margin-top:10px">${cods.map(c=>`<span><b style="background:${c.color};color:${c.texto}">${h(c.sigla)}</b>${h(c.nombre)}</span>`).join('')}<span><b style="background:#fce7f3;color:#9d174d">55…</b>Artículo (se completa solo)</span><span class="muted">· En cursiva: completado automáticamente por licencia (LA) o artículo, o sugerido por carpeta médica (CM?/ART?).</span></div>
   ${printFoot()}`;
 }
 function moverMes(d){ let {y,m} = UI.asis; m += d; if (m<0){m=11;y--;} if (m>11){m=0;y++;} UI.asis.y=y; UI.asis.m=m; render(); }
@@ -906,10 +926,10 @@ function vHoras(){
   const ord = UI.horasOrden;
   sal.sort((a,b)=> ord==='nombre'? a.p.nombre.localeCompare(b.p.nombre) : (b.s.disp-a.s.disp || b.s.avance-a.s.avance));
   const lista = DB.horas.filter(x=>pasaId(x.personaId) && (!filtroHmes||x.fecha.startsWith(filtroHmes))).sort((a,b)=>b.fecha.localeCompare(a.fecha));
-  const tSal = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th class="num">Acumulado</th><th class="num">Ganados</th><th class="num">Tomados</th><th class="num">Disponibles</th><th>Hacia el próximo franco</th></tr></thead>
-  <tbody>${arr.map(({p,s})=>`<tr><td><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button></td><td class="num">${minHM(s.min)}</td><td class="num">${s.ganados}</td><td class="num">${s.tomados}</td>
+  const tSal = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th class="num">Acumulado</th><th class="num">Francos por horas</th><th class="num">Otros francos</th><th class="num">Tomados</th><th class="num">Vencidos</th><th class="num">Disponibles</th><th>Hacia el próximo franco</th></tr></thead>
+  <tbody>${arr.map(({p,s})=>`<tr><td><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button></td><td class="num">${minHM(s.min)}</td><td class="num">${s.ganados}</td><td class="num">${s.otros||''}</td><td class="num">${s.tomados}</td><td class="num">${s.vencidos||''}</td>
     <td class="num">${s.disp>0?`<span class="tag v">✔ ${s.disp}</span>`:s.disp<0?`<span class="tag r">${s.disp}</span>`:'0'}</td>
-    <td><div class="row" style="align-items:center;flex-wrap:nowrap"><div class="bar ${s.avance>=1200?'ok':''}" style="width:140px"><div style="width:${s.avance/14.4}%"></div></div><span style="font-size:13px">${minHM(s.avance)} / 24 h</span></div></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nadie coincide con el filtro.</td></tr>'}</tbody></table></div>`;
+    <td><div class="row" style="align-items:center;flex-wrap:nowrap"><div class="bar ${s.avance>=1200?'ok':''}" style="width:140px"><div style="width:${s.avance/14.4}%"></div></div><span style="font-size:13px">${minHM(s.avance)} / 24 h</span></div></td></tr>`).join('') || '<tr><td colspan="8" class="muted">Nadie coincide con el filtro.</td></tr>'}</tbody></table></div>`;
   return `<h1>Horas extras</h1>
   ${barra('horas')}
   ${grupo('hor-form', 'Cargar formulario de horas extras', null, `<div class="pad"><div class="grid g4">
@@ -924,10 +944,10 @@ function vHoras(){
     <div class="f"><label>N.º de formulario en papel</label><input id="hn"></div>
   </div><div id="hprev" class="okbox" style="display:none"></div>
   <button class="btn p" onclick="guardarHora()">Guardar formulario</button> <span class="muted">Puede abarcar varios días. Las horas que caen dentro de su propia guardia (${horaGuardia()} a ${horaGuardia()}) se descuentan solas.</span></div>`)}
-  <h2>Saldo por persona <span class="muted">(cada 24 h = 1 franco)</span></h2>
+  <h2>Saldo por persona <span class="muted">(cada 24 h = 1 franco · el detalle por tipo y los vencimientos están en Francos)</span></h2>
   <div class="row noprint" style="margin-bottom:8px"><div><label>Ordenar por</label><select onchange="UI.horasOrden=this.value;render()">
     <option value="disp" ${ord!=='nombre'?'selected':''}>Saldo (mayor primero)</option><option value="nombre" ${ord==='nombre'?'selected':''}>Nombre</option></select></div>
-    <button class="btn" onclick="exportCSV('saldos_horas_extras.csv',[['Apellido y nombre','Guardia','Acumulado (min)','Acumulado','Ganados','Tomados','Disponibles','Falta para el próximo'],...activos().filter(pasa).map(p=>{const s=saldo(p.id);return [p.nombre,p.guardia,s.min,minHM(s.min),s.ganados,s.tomados,s.disp,minHM(s.resto)];})])">Exportar CSV</button><button class="btn" onclick="imprimir()">Imprimir</button></div>
+    <button class="btn" onclick="exportCSV('saldos_horas_extras.csv',[['Apellido y nombre','Guardia','Acumulado (min)','Acumulado','Francos por horas','Otros francos','Tomados','Vencidos','Disponibles','Falta para el próximo'],...activos().filter(pasa).map(p=>{const s=saldo(p.id);return [p.nombre,p.guardia,s.min,minHM(s.min),s.ganados,s.otros,s.tomados,s.vencidos,s.disp,minHM(s.resto)];})])">Exportar CSV</button><button class="btn" onclick="imprimir()">Imprimir</button></div>
   ${printHead('Saldos de horas extras y francos')}
   ${gsVisibles().map(g=>{ const arr = sal.filter(x=>x.p.guardia===g); return grupo('hor-sal-'+g, tituloG(g), arr.length, tSal(arr)); }).join('')}
   <h2>Formularios cargados</h2>
@@ -1001,7 +1021,7 @@ function calcHoras(pid, fi, hi, ff, hf){
   if (p) for (let d = addD(fi,-1); d <= ff; d = addD(d,1)){
     if (guardiaEn(p,d) !== guardiaDelDia(d)) continue;
     const c = DB.asistencia[kAs(pid,d)]?.cod;
-    if (['FC','LA','CM','ART','CG','—'].includes(c) || (!c && licenciaEn(pid,d))) continue;
+    if (['FC','LA','CM','ART','CG','—'].includes(c) || (!c && (licenciaEn(pid,d) || articuloEn(pid,d)))) continue;
     const s0 = D(d).getTime() + hg*60000, e0 = s0 + 1440*60000;
     enG += Math.max(0, Math.min(b,e0) - Math.max(a,s0));
   }
@@ -1016,35 +1036,7 @@ const tiempoH = x => minHM(x.min) + (x.guardiaMin ? `<br><small class="muted">($
    ===================================================== */
 let filtroF = {p:'', mes:''};
 let filtroFmes = '';
-function vFrancos(){
-  const lista = DB.francos.filter(x=>pasaId(x.personaId)&&(!filtroFmes||x.fecha.startsWith(filtroFmes))).sort((a,b)=>b.fecha.localeCompare(a.fecha));
-  const porMes = {}; lista.forEach(x=>{ const k=x.fecha.slice(0,7); porMes[k]=(porMes[k]||0)+1; });
-  const tabla = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Persona</th><th>Observaciones</th><th>Origen</th><th class="noprint"></th></tr></thead>
-  <tbody>${arr.map(x=>`<tr><td>${fmt(x.fecha)}</td><td>${h(nombreP(x.personaId))}</td><td>${h(x.obs)}${x.forzado?`<br><span class="tag a">Sin saldo – ${h(x.justif)}</span>`:''}</td><td>${x.origen?'Planilla':'Manual'}</td><td class="noprint"><button class="btn s" onclick="borrarFranco('${x.id}')">Eliminar</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Sin francos.</td></tr>'}</tbody></table></div>`;
-  return `<h1>Francos compensatorios</h1>
-  ${barra('francos', `<div><label>Mes</label><input type="month" value="${filtroFmes}" onchange="filtroFmes=this.value;render()"></div>`)}
-  ${grupo('fra-form', 'Registrar franco tomado', null, `<div class="pad"><div class="row">
-    <div><label>Persona</label><select id="fp" onchange="infoF()"><option value="">Elegir…</option>${optPersonasF()}</select></div>
-    <div><label>Fecha del franco</label><input type="date" id="ff" value="${hoy()}"></div>
-    <div style="flex:1 1 220px"><label>Observaciones</label><input id="fo" style="width:100%"></div>
-    <button class="btn p" onclick="guardarFranco()">Registrar</button></div><div id="finfo" class="muted" style="margin-top:8px"></div>
-    <p class="muted">También se registran solos al marcar <b>FC</b> en la planilla de asistencia.</p></div>`)}
-  <div class="row noprint" style="margin-bottom:8px">${btnImport('francos')}<button class="btn" onclick="exportCSV('francos.csv',[['Fecha','Persona','Guardia','Observaciones','Sin saldo','Justificación'],...DB.francos.filter(x=>pasaId(x.personaId)&&(!filtroFmes||x.fecha.startsWith(filtroFmes))).map(x=>[fmt(x.fecha),nombreP(x.personaId),persona(x.personaId)?.guardia,x.obs,x.forzado?'Sí':'',x.justif||''])])">Exportar CSV</button><button class="btn" onclick="imprimir()">Imprimir</button></div>
-  ${printHead('Francos compensatorios')}
-  ${gsVisibles().map(g=>{ const arr = lista.filter(x=>persona(x.personaId)?.guardia===g); return grupo('fra-'+g, tituloG(g), arr.length, tabla(arr)); }).join('')}
-  <h3>Francos por mes</h3><p>${Object.entries(porMes).sort().reverse().map(([k,v])=>`<span class="tag" style="margin:2px">${MESES[+k.slice(5)-1]} ${k.slice(0,4)}: ${v}</span>`).join('')||'<span class="muted">—</span>'}</p>${printFoot()}`;
-}
-function infoF(){ const p = val('fp'); if (!p) return $('#finfo').innerHTML=''; const s = saldo(p); $('#finfo').innerHTML = `Francos disponibles: <b>${s.disp}</b> · Acumulado: ${minHM(s.min)} · Faltan ${minHM(s.resto)} para el próximo.`; }
-async function guardarFranco(){
-  const pid = val('fp'), f = val('ff'); if (!pid||!f) return alert('Elegí persona y fecha');
-  const s = saldo(pid); let forz=false, just='';
-  if (s.disp < 1){ just = await confirmar(`${nombreP(pid)} no tiene francos disponibles. ¿Registrarlo igual?`, true); if (!just) return; forz = true; }
-  const obs = val('fo'); const k = kAs(pid,f);
-  const enPlanilla = guardiaEn(persona(pid),f)===guardiaDelDia(f) && !DB.asistencia[k];
-  DB.francos.push({id:uid(), personaId:pid, fecha:f, obs, forzado:forz, justif:just, origen: enPlanilla ? k : undefined});
-  if (enPlanilla) DB.asistencia[k] = {cod:'FC', nota:''};
-  save(); render(); toast('Franco registrado','ok');
-}
+/* La vista de francos está en la sección 23 */
 async function borrarFranco(id){ if (!(await confirmar('¿Eliminar este franco? Se devuelve al saldo de la persona.'))) return; const x = DB.francos.find(z=>z.id===id); if (x.origen && DB.asistencia[x.origen]?.cod==='FC') delete DB.asistencia[x.origen]; DB.francos = DB.francos.filter(z=>z.id!==id); save(); render(); }
 
 /* =====================================================
@@ -1064,7 +1056,7 @@ function licListado(){
   const ls = DB.licencias.filter(l=>l.periodo===P && pasaId(l.personaId)).sort((a,b)=>nombreP(a.personaId).localeCompare(nombreP(b.personaId)));
   const maxF = Math.max(2, ...ls.map(l=>l.franjas.length));
   const tabla = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th class="num">Días disponibles</th><th class="num">Días usados</th><th class="num">Días restantes</th>${Array.from({length:maxF},(_,i)=>`<th>${i+1}.ª franja (inicio - fin)</th>`).join('')}<th class="noprint"></th></tr></thead>
-  <tbody>${arr.map(l=>{ const c = licDe(l); const al = alertasLic(l); return `<tr><td><button class="btn lnk" onclick="ficha('${l.personaId}')">${h(nombreP(l.personaId))}</button>${al.length?`<br><span class="tag a" title="${h(al.join('\n'))}">⚠ ${al.length} aviso(s)</span>`:''}</td><td class="num">${l.disponibles}</td><td class="num">${c.usados}</td><td class="num"><b class="${c.restantes<0?'tag r':''}">${c.restantes}</b></td>
+  <tbody>${arr.map(l=>{ const c = licDe(l); const al = alertasLic(l); return `<tr><td><button class="btn lnk" onclick="ficha('${l.personaId}')">${h(nombreP(l.personaId))}</button>${al.length?`<br><span class="tag a" title="${h(al.join('\n'))}">⚠ ${al.length} aviso(s)</span>`:''}</td><td class="num">${dispLA(l)}</td><td class="num">${c.usados}</td><td class="num"><b class="${c.restantes<0?'tag r':''}">${c.restantes}</b></td>
     ${Array.from({length:maxF},(_,i)=>`<td>${l.franjas[i]?`${fmt(l.franjas[i].desde)} - ${fmt(l.franjas[i].hasta)} <span class="muted">(${habiles(l.franjas[i].desde,l.franjas[i].hasta)} d)</span>`:'—'}</td>`).join('')}
     <td class="noprint"><button class="btn s" onclick="editarLic('${l.id}')">Editar</button></td></tr>`; }).join('') || `<tr><td colspan="${5+maxF}" class="muted">Sin licencias cargadas.</td></tr>`}</tbody></table></div>`;
   const sinLic = activos().filter(p=>pasa(p) && !DB.licencias.some(l=>l.periodo===P&&l.personaId===p.id));
@@ -1535,39 +1527,47 @@ function vCarpetas(){
   const act = DB.carpetas.filter(c=>inRange(t,c.inicio,finCarpeta(c)) && pasaId(c.personaId));
   const lista = DB.carpetas.filter(c=>pasaId(c.personaId)&&(!filtroCanio||c.inicio.startsWith(filtroCanio))).sort((a,b)=>b.inicio.localeCompare(a.inicio));
   const y = t.slice(0,4), m = t.slice(0,7);
+  const ids = new Set(DB.personal.filter(pasa).map(p=>p.id));
   const tot = {}; DB.carpetas.filter(c=>pasaId(c.personaId)).forEach(c=>{ const o = tot[c.personaId] = tot[c.personaId] || {n:0, dm:0, dy:0}; if (c.inicio.startsWith(y)) o.n++; for (let f=c.inicio; f<=finCarpeta(c); f=addD(f,1)){ if (f.startsWith(m)) o.dm++; if (f.startsWith(y)) o.dy++; } });
-  const tabla = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Persona</th><th>Desde</th><th>Hasta</th><th>Reincorpora</th><th class="num">Días</th><th>Tipo</th><th>Certificado</th><th>Obs.</th><th class="noprint"></th></tr></thead><tbody>
-  ${arr.map(c=>`<tr><td>${h(nombreP(c.personaId))}${badgeLM(c)?'<br>'+badgeLM(c):''}</td><td>${fmt(c.inicio)}</td><td>${fmt(finCarpeta(c))}</td><td>${fmt(addD(finCarpeta(c),1))}</td><td class="num">${c.dias}</td><td>${h(c.tipo)}</td><td>${c.presento?'<span class="tag v">Presentado</span>':'<span class="tag r">Pendiente</span>'} ${h(c.nroCert)}</td><td>${h(c.obs)}</td><td class="noprint"><button class="btn s" onclick="editarCarpeta('${c.id}')">Editar</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">Sin registros.</td></tr>'}</tbody></table></div>`;
+  const tagC = c => { const k = claseCarpeta(c), e = etiquetaCarpeta(c); return `<span class="tag ${k==='ART'?'a':e==='Licencia médica'?'r':k==='FAM'?'':'c'}">${e}</span>${(c.ext||[]).length?`<br><small class="muted">${c.ext.length} extensión/es</small>`:''}`; };
+  const tabla = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Persona</th><th>Tipo</th><th>Desde</th><th>Hasta</th><th>Reincorpora</th><th class="num">Días</th><th>Certificado</th><th>Obs.</th><th class="noprint"></th></tr></thead><tbody>
+  ${arr.map(c=>{ const k = claseCarpeta(c), e = etiquetaCarpeta(c); return `<tr><td>${h(nombreP(c.personaId))}${badgeLM(c)?'<br>'+badgeLM(c):''}${k==='ART'?badgeART(c):''}</td><td>${tagC(c)}</td><td>${fmt(c.inicio)}</td><td>${fmt(finCarpeta(c))}</td><td>${fmt(addD(finCarpeta(c),1))}</td><td class="num">${c.dias}</td><td>${c.presento?'<span class="tag v">Presentado</span>':'<span class="tag r">Pendiente</span>'} ${h(c.nroCert)}</td><td>${h(c.obs)}</td><td class="noprint"><button class="btn s" onclick="editarCarpeta('${c.id}')">Editar</button>${k==='ART'||e==='Licencia médica'?` <button class="btn s" onclick="extenderCarpeta('${c.id}')">Extender</button>`:''}${k==='FAM'?` <button class="btn s" onclick="pasarAArticulo('${c.id}')">Pasar a Art. 55 C</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Sin registros.</td></tr>'}</tbody></table></div>`;
   const totArr = Object.entries(tot).filter(([,o])=>o.dy).sort((a,b)=>b[1].dy-a[1].dy);
-  return `<h1>Carpetas médicas</h1>
+  const pend = lmPendientes(ids), car = alertasCarrera(ids), inc = artIncapacidad(ids);
+  return `<h1>Carpetas médicas, licencias médicas y ART</h1>
   ${barra('carpetas', `<div><label>Año</label><input style="width:90px" value="${filtroCanio}" placeholder="Todos" onchange="filtroCanio=this.value;render()"></div>`)}
-  <div class="row noprint" style="margin-bottom:10px"><button class="btn p" onclick="editarCarpeta()">+ Nueva carpeta médica</button>${btnImport('carpetas')}
-    <button class="btn" onclick="exportCSV('carpetas_medicas.csv',[['Persona','Guardia','Desde','Hasta','Días','Tipo','Certificado','N.º','Obs.'],...DB.carpetas.filter(c=>pasaId(c.personaId)).map(c=>[nombreP(c.personaId),persona(c.personaId)?.guardia,fmt(c.inicio),fmt(finCarpeta(c)),c.dias,c.tipo,c.presento?'Presentado':'Pendiente',c.nroCert,c.obs])])">Exportar CSV</button><button class="btn" onclick="imprimir()">Imprimir</button></div>
-  ${(()=>{ const pend = lmPendientes(new Set(DB.personal.filter(pasa).map(p=>p.id))); return pend.length ? `<div class="err"><b>⚠ Licencias médicas pendientes de homologar en Córdoba (${pend.length})</b> – más de ${umbralLM()} días de carpeta seguidos.<div style="margin-top:6px">${pend.map(({p,e})=>`<div class="lst-item"><span><b>${h(p.nombre)}</b> (Guardia ${p.guardia}) · ${fmt(e.ini)} al ${fmt(e.fin)} · ${e.dias} días · <span class="tag a">${e.homo}${e.ref.homoFecha?' '+fmt(e.ref.homoFecha):''}</span></span><button class="btn s" onclick="editarCarpeta('${e.ref.id}')">Actualizar</button></div>`).join('')}</div></div>` : ''; })()}
-  <div class="card"><h3 style="margin-top:0">De carpeta médica hoy (${act.length})</h3>${act.length?act.map(c=>`<span class="tag r" style="margin:3px">${h(nombreP(c.personaId))} – vuelve el ${fmt(addD(finCarpeta(c),1))}</span>`).join(''):'<span class="muted">Nadie.</span>'}</div>
-  ${printHead('Carpetas médicas')}
+  <div class="row noprint" style="margin-bottom:10px"><button class="btn p" onclick="editarCarpeta(null,{clase:'CM'})">+ Carpeta médica</button><button class="btn p" onclick="editarCarpeta(null,{clase:'LM'})">+ Licencia médica</button><button class="btn p" onclick="editarCarpeta(null,{clase:'ART'})">+ ART</button>${btnImport('carpetas')}
+    <button class="btn" onclick="exportCSV('carpetas_medicas.csv',[['Persona','Guardia','Tipo','Desde','Hasta','Días','Certificado','N.º','Obs.','Días de carrera (de ${topeCarrera()})','Días de ART'],...DB.carpetas.filter(c=>pasaId(c.personaId)).map(c=>[nombreP(c.personaId),persona(c.personaId)?.guardia,etiquetaCarpeta(c),fmt(c.inicio),fmt(finCarpeta(c)),c.dias,c.presento?'Presentado':'Pendiente',c.nroCert,c.obs,diasCarrera(c.personaId),diasART(c.personaId)])])">Exportar CSV</button><button class="btn" onclick="imprimir()">Imprimir</button></div>
+  <div class="okbox noprint" style="font-size:14px"><b>Carpeta médica:</b> menos de ${umbralLM()} días, no se homologa. <b>Licencia médica:</b> desde ${umbralLM()} días de inasistencia; el efectivo debe homologarla en Córdoba y se puede extender. Entre las dos hay <b>${topeCarrera()} días corridos para toda la carrera</b>. <b>ART:</b> se cuenta aparte, sin límite; con ${aniosART()} años seguidos de la misma ART se considera incapacidad laboral.</div>
+  ${pend.length ? `<div class="err"><b>⚠ Licencias médicas pendientes de homologar en Córdoba (${pend.length})</b><div style="margin-top:6px">${pend.map(({p,e})=>`<div class="lst-item"><span><b>${h(p.nombre)}</b> (Guardia ${p.guardia}) · ${fmt(e.ini)} al ${fmt(e.fin)} · ${e.dias} días · <span class="tag a">${e.homo}${e.ref.homoFecha?' '+fmt(e.ref.homoFecha):''}</span></span><button class="btn s" onclick="editarCarpeta('${e.ref.id}')">Actualizar</button></div>`).join('')}</div></div>` : ''}
+  ${car.length ? `<div class="${car.some(x=>x.d>=topeCarrera())?'err':'warn'}"><b>Días de carpeta + licencia médica de la carrera</b> (tope ${topeCarrera()}, aviso desde ${avisoCarrera()})<div style="margin-top:6px">${car.map(x=>`<span class="tag ${x.d>=topeCarrera()?'r':'a'}" style="margin:2px">${h(x.p.nombre)}: ${x.d} / ${topeCarrera()}${x.d>topeCarrera()?' – SUPERADO':''}</span>`).join('')}</div></div>` : ''}
+  ${inc.length ? `<div class="err"><b>ART – incapacidad laboral</b><div style="margin-top:6px">${inc.map(({p,e})=>`<div class="lst-item"><span><b>${h(p.nombre)}</b> · ART desde ${fmt(e.ini)} (${e.dias} días) · ${e.marca?'<span class="tag r">Marcada por jefatura</span>':e.cumple?`<span class="tag r">Cumplió ${aniosART()} años</span>`:`<span class="tag a">Cumple ${aniosART()} años el ${fmt(e.limite)}</span>`}</span><button class="btn s" onclick="editarCarpeta('${e.cs[e.cs.length-1].id}')">Ver</button></div>`).join('')}</div></div>` : ''}
+  <div class="card"><h3 style="margin-top:0">Ausentes hoy por salud (${act.length})</h3>${act.length?act.map(c=>`<span class="tag ${claseCarpeta(c)==='ART'?'a':'r'}" style="margin:3px">${h(nombreP(c.personaId))} – ${etiquetaCarpeta(c)} – vuelve el ${fmt(addD(finCarpeta(c),1))}</span>`).join(''):'<span class="muted">Nadie.</span>'}</div>
+  ${printHead('Carpetas médicas, licencias médicas y ART')}
   ${gsVisibles().map(g=>{ const arr = lista.filter(c=>persona(c.personaId)?.guardia===g); return grupo('car-'+g, tituloG(g), arr.length, tabla(arr)); }).join('')}
-  ${grupo('car-tot', 'Totales por persona', totArr.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Persona</th><th>G</th><th class="num">Carpetas ${y}</th><th class="num">Días este mes</th><th class="num">Días ${y}</th></tr></thead><tbody>
-  ${totArr.map(([pid,o])=>`<tr><td>${h(nombreP(pid))}</td><td>${persona(pid)?.guardia||''}</td><td class="num">${o.n}</td><td class="num">${o.dm}</td><td class="num">${o.dy}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">—</td></tr>'}</tbody></table></div>`)}
+  ${grupo('car-tot', 'Totales por persona', totArr.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Persona</th><th>G</th><th class="num">Registros ${y}</th><th class="num">Días este mes</th><th class="num">Días ${y}</th><th class="num">Carrera (de ${topeCarrera()})</th><th class="num">ART total</th></tr></thead><tbody>
+  ${totArr.map(([pid,o])=>{ const dc = diasCarrera(pid); return `<tr><td>${h(nombreP(pid))}</td><td>${persona(pid)?.guardia||''}</td><td class="num">${o.n}</td><td class="num">${o.dm}</td><td class="num">${o.dy}</td><td class="num"><b class="${dc>=topeCarrera()?'tag r':dc>=avisoCarrera()?'tag a':''}">${dc}</b></td><td class="num">${diasART(pid)||''}</td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">—</td></tr>'}</tbody></table></div>`)}
   ${printFoot()}`;
 }
-/* ---------- Licencia médica: más de 10 días de carpeta (seguidos) ---------- */
+/* ---------- Licencia médica: desde 10 días de inasistencia seguidos ---------- */
 const umbralLM = () => +DB.config.diasLicMedica || 10;
 const ESTADOS_HOMO = ['Pendiente','Turno asignado','Homologada'];
-function episodios(pid){ // carpetas seguidas (una empieza al día siguiente de que termina la otra) se suman
-  const cs = DB.carpetas.filter(c=>c.personaId===pid).sort((a,b)=>a.inicio.localeCompare(b.inicio)); const eps = []; let cur = null;
+function episodios(pid){ // carpetas seguidas (una empieza al día siguiente de que termina la otra) se suman. La ART va aparte.
+  const cs = DB.carpetas.filter(c=>c.personaId===pid && ['CM','LM'].includes(claseCarpeta(c))).sort((a,b)=>a.inicio.localeCompare(b.inicio)); const eps = []; let cur = null;
   cs.forEach(c => { const f = finCarpeta(c); if (cur && c.inicio <= addD(cur.fin,1)){ cur.cs.push(c); if (f > cur.fin) cur.fin = f; } else { cur = {cs:[c], ini:c.inicio, fin:f}; eps.push(cur); } });
-  eps.forEach(e => { e.dias = diffD(e.ini,e.fin)+1; e.lm = e.dias > umbralLM(); const hs = e.cs.map(c=>c.homo).filter(Boolean); e.homo = hs.sort((a,b)=>ESTADOS_HOMO.indexOf(b)-ESTADOS_HOMO.indexOf(a))[0] || (e.lm?'Pendiente':''); e.ref = e.cs.find(c=>c.homo) || e.cs[e.cs.length-1]; });
+  eps.forEach(e => { e.dias = diffD(e.ini,e.fin)+1; e.lm = e.dias >= umbralLM() || e.cs.some(c=>claseCarpeta(c)==='LM'); const hs = e.cs.map(c=>c.homo).filter(Boolean); e.homo = hs.sort((a,b)=>ESTADOS_HOMO.indexOf(b)-ESTADOS_HOMO.indexOf(a))[0] || (e.lm?'Pendiente':''); e.ref = e.cs.find(c=>c.homo) || e.cs[e.cs.length-1]; });
   return eps;
 }
 const episodioDe = c => episodios(c.personaId).find(e => e.cs.some(x=>x.id===c.id));
 const lmPendientes = (ids) => DB.personal.filter(p=>!ids || ids.has(p.id)).flatMap(p => episodios(p.id).filter(e => e.lm && e.homo !== 'Homologada').map(e => ({p, e})));
 function badgeLM(c){ const e = episodioDe(c); if (!e || !e.lm) return ''; return `<span class="tag r">Licencia médica · ${e.dias} días</span> <span class="tag ${e.homo==='Homologada'?'v':'a'}">Homologación: ${e.homo}${e.ref.homoFecha?' '+fmt(e.ref.homoFecha):''}</span>`; }
+function badgeART(c){ const e = episodiosART(c.personaId).find(x=>x.cs.some(y=>y.id===c.id)); if (!e) return ''; return `<br><span class="tag a">ART · ${e.dias} días seguidos</span>${e.incap?` <span class="tag r">Incapacidad laboral${e.marca?' (jefatura)':''}</span>`:''}`; }
 function editarCarpeta(id, pre={}){
-  const c = id ? DB.carpetas.find(x=>x.id===id) : {personaId:pre.personaId||'', inicio:pre.inicio||hoy(), dias:1, tipo:'Enfermedad', nroCert:'', presento:false, obs:''};
-  modal(`<h2>${id?'Editar':'Nueva'} carpeta médica</h2><div class="grid g2">
+  const c = id ? DB.carpetas.find(x=>x.id===id) : {personaId:pre.personaId||'', inicio:pre.inicio||hoy(), dias: pre.clase==='LM' ? umbralLM() : 1, clase: pre.clase||'CM', nroCert:'', presento:false, obs:''};
+  const cl = claseCarpeta(c);
+  modal(`<h2>${id?'Editar':'Nueva'} ${(CLASES_C[cl]||'carpeta médica').toLowerCase()}</h2><div class="grid g2">
   <div class="f"><label>Persona *</label><select id="mp"><option value="">Elegir…</option>${optPersonas(c.personaId,true)}</select></div>
-  <div class="f"><label>Tipo</label><select id="mt">${['Enfermedad','Accidente de trabajo / ART','Familiar enfermo','Otro'].map(t=>`<option ${t===c.tipo?'selected':''}>${t}</option>`).join('')}</select></div>
+  <div class="f"><label>Tipo</label><select id="mt" onchange="mLM()">${[['CM',`Carpeta médica (menos de ${umbralLM()} días)`],['LM',`Licencia médica (${umbralLM()} días o más)`],['ART','ART (accidente o enfermedad de trabajo)'],...(cl==='FAM'?[['FAM','Familiar enfermo (usar Artículos)']]:[])].map(([k,t])=>`<option value="${k}" ${k===cl?'selected':''}>${t}</option>`).join('')}</select></div>
   <div class="f"><label>Fecha de inicio</label><input type="date" id="mi" value="${c.inicio}" oninput="mFin()"></div>
   <div class="f"><label>Cantidad de días</label><input type="number" min="1" id="md" value="${c.dias}" oninput="mFin()"></div>
   <div class="f"><label>…o fecha de fin</label><input type="date" id="mf" oninput="mDias()"></div>
@@ -1575,33 +1575,50 @@ function editarCarpeta(id, pre={}){
   <div class="f"><label>N.º de certificado</label><input id="mn" value="${h(c.nroCert)}"></div>
   <div class="f"><label>&nbsp;</label><label><input type="checkbox" id="mpr" ${c.presento?'checked':''}> Presentó el certificado</label></div></div>
   <div class="f"><label>Observaciones (sin diagnóstico)</label><input id="mo" value="${h(c.obs)}"></div>
-  <div id="mLM" style="display:none"><div class="err" style="margin-bottom:8px"><b>⚠ <span id="mLMt"></span></b><br>Pasa a ser <b>licencia médica</b>: el efectivo tiene que ir a Córdoba a realizar la homologación.</div>
+  ${(c.ext||[]).length?`<div class="muted" style="margin-bottom:8px">Extensiones: ${c.ext.map(e=>`${fmt(e.desde)} al ${fmt(e.hasta)}`).join(' · ')}</div>`:''}
+  <div id="mCar" class="muted" style="margin-bottom:8px"></div>
+  <div id="mLM" style="display:none"><div class="err" style="margin-bottom:8px"><b>⚠ <span id="mLMt"></span></b><br>Es <b>licencia médica</b>: el efectivo tiene que ir a Córdoba a realizar la homologación.</div>
     <div class="grid g3"><div class="f"><label>Homologación</label><select id="mhe">${ESTADOS_HOMO.map(x=>`<option ${x===(c.homo||'Pendiente')?'selected':''}>${x}</option>`).join('')}</select></div>
     <div class="f"><label>Fecha del turno / homologación</label><input type="date" id="mhf" value="${h(c.homoFecha||'')}"></div>
     <div class="f"><label>N.º de expediente / constancia</label><input id="mhx" value="${h(c.homoExp||'')}"></div></div></div>
-  <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarCarpeta('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarCarpeta('${id||''}')">Guardar</button></div>`);
+  <div id="mART" style="display:none"><div class="warn" style="margin-bottom:8px">La ART no descuenta de los ${topeCarrera()} días de carpeta y licencia médica. Con ${aniosART()} años seguidos de la misma ART se considera incapacidad laboral.</div>
+    <label><input type="checkbox" id="mic" ${c.incap?'checked':''}> Jefatura la considera <b>incapacidad laboral</b></label>
+    <div class="grid g2" style="margin-top:6px"><div class="f"><label>Fecha</label><input type="date" id="micf" value="${h(c.incap?.fecha||hoy())}"></div><div class="f"><label>Observaciones</label><input id="mico" value="${h(c.incap?.obs||'')}"></div></div></div>
+  <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarCarpeta('${id}')">Eliminar</button>`:''}${id&&(cl==='ART'||etiquetaCarpeta(c)==='Licencia médica')?`<button class="btn" onclick="cerrarModal();extenderCarpeta('${id}')">Extender</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarCarpeta('${id||''}')">Guardar</button></div>`);
   window._cEd = id || ''; $('#mp').onchange = mLM; mFin();
 }
 function mFin(){ const i = val('mi'), d = Math.max(1, +val('md')||1); if (!i) return; const f = addD(i, d-1); $('#mf').value = f; $('#mr').textContent = fmt(addD(f,1)); mLM(); }
 function mDias(){ const i = val('mi'), f = val('mf'); if (i && f && f>=i){ $('#md').value = diffD(i,f)+1; $('#mr').textContent = fmt(addD(f,1)); } mLM(); }
-function mLM(){ // calcula si con esta carpeta (y las seguidas) supera el límite
-  const pid = val('mp'), i = val('mi'), d = Math.max(1, +val('md')||1), box = $('#mLM'); if (!box || !i) return;
-  const otras = DB.carpetas.filter(c=>c.personaId===pid && c.id!==window._cEd);
+function mLM(){ // calcula si con esta carpeta (y las seguidas) llega a licencia médica
+  const pid = val('mp'), i = val('mi'), d = Math.max(1, +val('md')||1), box = $('#mLM'), cl = val('mt'); if (!box || !i) return;
+  $('#mART').style.display = cl==='ART' ? 'block' : 'none';
+  if (cl==='ART' || cl==='FAM'){ box.style.display = 'none'; window._cLM = false; $('#mCar').innerHTML = pid && cl==='ART' ? `Días de ART acumulados: <b>${diasART(pid)}</b>` : ''; return; }
+  const otras = DB.carpetas.filter(c=>c.personaId===pid && c.id!==window._cEd && ['CM','LM'].includes(claseCarpeta(c)));
   let ini = i, fin = addD(i, d-1), cambio = true;
   while (cambio){ cambio = false; otras.forEach(c => { const f = finCarpeta(c); if (c.inicio <= addD(fin,1) && f >= addD(ini,-1) && (c.inicio < ini || f > fin)){ if (c.inicio < ini) ini = c.inicio; if (f > fin) fin = f; cambio = true; } }); }
-  const tot = diffD(ini, fin) + 1; const lm = tot > umbralLM();
+  const tot = diffD(ini, fin) + 1; const lm = tot >= umbralLM() || cl==='LM';
   box.style.display = lm ? 'block' : 'none';
-  if (lm) $('#mLMt').textContent = tot > d ? `Con las carpetas seguidas suma ${tot} días (más de ${umbralLM()}).` : `Son ${tot} días (más de ${umbralLM()}).`;
+  if (lm) $('#mLMt').textContent = tot >= umbralLM() ? (tot > d ? `Con las carpetas seguidas suma ${tot} días (${umbralLM()} o más).` : `Son ${tot} días (${umbralLM()} o más).`) : 'Cargada como licencia médica.';
   window._cLM = lm;
+  if (pid){ const prev = diasCarrera(pid) - (window._cEd ? (+DB.carpetas.find(c=>c.id===window._cEd)?.dias||0) * (['CM','LM'].includes(claseCarpeta(DB.carpetas.find(c=>c.id===window._cEd)))?1:0) : 0); const nv = prev + d;
+    $('#mCar').innerHTML = `Días de carpeta + licencia médica en la carrera: <b class="${nv>topeCarrera()?'tag r':nv>=avisoCarrera()?'tag a':''}">${nv} de ${topeCarrera()}</b>${nv>topeCarrera()?' – supera el tope de la carrera':''}`; }
 }
 function guardarCarpeta(id){
   if (!val('mp')) return alert('Elegí la persona');
   let c = id ? DB.carpetas.find(x=>x.id===id) : null; if (!c){ c = {id:uid()}; DB.carpetas.push(c); }
-  Object.assign(c, {personaId:val('mp'), tipo:val('mt'), inicio:val('mi'), dias:Math.max(1,+val('md')||1), nroCert:val('mn'), presento:$('#mpr').checked, obs:val('mo')});
+  let cl = val('mt'); if (cl==='CM' && window._cLM) cl = 'LM';
+  Object.assign(c, {personaId:val('mp'), clase:cl, tipo:CLASES_C[cl], inicio:val('mi'), dias:Math.max(1,+val('md')||1), nroCert:val('mn'), presento:$('#mpr').checked, obs:val('mo')});
   if (window._cLM){ c.homo = val('mhe') || 'Pendiente'; c.homoFecha = val('mhf'); c.homoExp = val('mhx'); } else { delete c.homo; delete c.homoFecha; delete c.homoExp; }
+  if (cl==='ART' && $('#mic').checked) c.incap = {fecha: val('micf') || hoy(), obs: val('mico')}; else delete c.incap;
   save(); cerrarModal(); render();
-  if (window._cLM && c.homo !== 'Homologada') toast(`${nombreP(c.personaId)}: supera ${umbralLM()} días, es licencia médica. Tiene que homologarla en Córdoba (estado: ${c.homo}).`, 'e');
-  else toast('Carpeta médica guardada','ok');
+  if (window._cLM && c.homo !== 'Homologada') toast(`${nombreP(c.personaId)}: es licencia médica (${umbralLM()} días o más). Tiene que homologarla en Córdoba (estado: ${c.homo}).`, 'e');
+  else toast(`${CLASES_C[cl]} guardada`,'ok');
+  const dc = diasCarrera(c.personaId); if (['CM','LM'].includes(cl) && dc >= avisoCarrera()) setTimeout(()=>toast(`${nombreP(c.personaId)} lleva ${dc} de ${topeCarrera()} días de carpeta y licencia médica de su carrera.`, dc>topeCarrera()?'e':''), 400);
+}
+function pasarAArticulo(id){
+  const c = DB.carpetas.find(x=>x.id===id); if (!c) return;
+  DB.articulos.push({id:'art-'+c.id, personaId:c.personaId, art:'55C', sub:'', inicio:c.inicio, dias:c.dias, modalidad:'', familiar:'', nroCert:c.nroCert||'', presento:!!c.presento, obs:c.obs||''});
+  DB.carpetas = DB.carpetas.filter(x=>x.id!==id); save(); render(); toast('Pasado a Artículos (Art. 55 inc. C)','ok');
 }
 async function borrarCarpeta(id){ if (!(await confirmar('¿Eliminar esta carpeta médica?'))) return; DB.carpetas = DB.carpetas.filter(x=>x.id!==id); save(); cerrarModal(); render(); }
 
@@ -1618,7 +1635,7 @@ let filtroR = null;
 const MODULOS_INF = [
   ['general','Informe general de la base'], ['asistencia','Informe de asistencia'], ['horas','Informe de horas extras y saldos'],
   ['francos','Informe de francos compensatorios'], ['licencias','Informe de licencia anual'], ['capacitaciones','Informe de capacitaciones'],
-  ['carpetas','Informe de carpetas médicas'], ['novedades','Informe del libro de novedades'], ['personal','Informe de dotación de personal']
+  ['carpetas','Informe de carpetas médicas, licencias médicas y ART'], ['articulos','Informe de artículos'], ['talleres','Informe de talleres de capacitación'], ['novedades','Informe del libro de novedades'], ['personal','Informe de dotación de personal']
 ];
 const COL_1 = '#6250d6';   // serie única (violeta), para no confundir con el color de una guardia
 const TXT1 = '#0b0b0b', TXT2 = '#52514e', GRID = '#e3e2de';
@@ -1784,7 +1801,14 @@ function infFrancos(c, ps){
   + sec('Gráficos', `<div class="h-dos">${porG.length>1?graf('Francos tomados por guardia','Cantidad en el período', gBarrasV(porG.map(x=>({l:'Guardia '+x.g, v:x.v, c:COL_G[x.g]})))):''}
       ${porG.length>1?graf('Francos pendientes de tomar','Saldo disponible hoy', gBarrasV(porG.map(x=>({l:'Guardia '+x.g, v:x.disp, c:COL_G[x.g]})))):''}
       ${meses.length>1?graf('Francos tomados por mes','', gBarrasV(meses.map(k=>({l:mesCorto(k), v:fr.filter(x=>x.fecha.startsWith(k)).length})))):''}</div>`)
-  + sec('Detalle de francos tomados', tablaH(['Fecha','Apellido y nombre','G','Observaciones','Saldo'], fr.sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(x=>[fmt(x.fecha),esc(nombreP(x.personaId)),persona(x.personaId)?.guardia||'',esc(x.obs),x.forzado?`Sin saldo: ${esc(x.justif)}`:'OK'])));
+  + (()=>{ const est = {}; ps.forEach(p=>est[p.id]=estadoFrancos(p.id)); const tipoT = {}; fr.forEach(x=>{ const cc = est[x.personaId]?.asign[x.id]; const k = cc ? TIPOS_FR[cc.tipo] : 'Sin saldo'; tipoT[k]=(tipoT[k]||0)+1; });
+      const obt = {}; ps.forEach(p=>est[p.id].cr.filter(cc=>cc.fecha>=c.desde && cc.fecha<=c.hasta).forEach(cc=>obt[cc.tipo]=(obt[cc.tipo]||0)+1));
+      const venc = ps.flatMap(p=>est[p.id].venc.filter(cc=>cc.vence>=c.desde && cc.vence<=c.hasta).map(cc=>({p,cc})));
+      return sec('Francos por tipo', `<div class="h-dos">${graf('Francos obtenidos en el período','Por tipo', gBarrasH(Object.entries(obt).map(([k,v])=>({l:TIPOS_FR[k], v})), {w:380, L:130}))}${graf('Francos tomados en el período','Según de qué tipo se descontaron', gBarrasH(Object.entries(tipoT).map(([k,v])=>({l:k, v})), {w:380, L:130}))}</div>`)
+      + sec('Saldo actual por persona', tablaH(['Apellido y nombre','G',...Object.values(TIPOS_FR),'Disponibles','Vencidos'], ps.map(p=>{ const e = est[p.id]; const pt = {}; e.vig.forEach(cc=>pt[cc.tipo]=(pt[cc.tipo]||0)+1); return [esc(p.nombre),p.guardia,...Object.keys(TIPOS_FR).map(k=>pt[k]||''),e.vig.length-e.deuda,e.venc.length||'']; }), {num:[2,3,4,5,6,7]}))
+      + (venc.length ? sec('Francos que vencieron sin usar en el período', tablaH(['Apellido y nombre','G','Tipo','Obtenido','Venció'], venc.map(({p,cc})=>[esc(p.nombre),p.guardia,TIPOS_FR[cc.tipo],fmt(cc.fecha),fmt(cc.vence)]))) : '')
+      + sec('Detalle de francos tomados', tablaH(['Fecha','Apellido y nombre','G','Se descontó de','Observaciones'], fr.sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(x=>{ const cc = est[x.personaId]?.asign[x.id]; return [fmt(x.fecha),esc(nombreP(x.personaId)),persona(x.personaId)?.guardia||'',cc?TIPOS_FR[cc.tipo]:`<b>Sin saldo</b> ${esc(x.justif||'')}`,esc(x.obs)]; })))
+      + `<div class="h-def">Plazos para tomar los francos: ${Object.entries(TIPOS_FR).map(([k,v])=>`${v}: ${plazoFr(k)?plazoFr(k)+' mes(es)':'no vence'}`).join(' · ')}.</div>`; })();
 }
 function infLicencias(c, ps){
   const fer = feriadoSet(); const gs = gsDe(c, ps); const meses = mesesEntre(c.desde, c.hasta);
@@ -1793,7 +1817,7 @@ function infLicencias(c, ps){
   const P = UI.licPeriodo || periodos()[0];
   const lp = ps.map(p=>({p, l: DB.licencias.find(l=>l.personaId===p.id && l.periodo===P)}));
   const conL = lp.filter(x=>x.l), sinL = lp.filter(x=>!x.l);
-  const sum = conL.reduce((o,x)=>{ const k = licDe(x.l); o.disp+=+x.l.disponibles||0; o.us+=k.usados; o.rest+=k.restantes; return o; }, {disp:0,us:0,rest:0});
+  const sum = conL.reduce((o,x)=>{ const k = licDe(x.l); o.disp+=(+x.l.disponibles||0)+k.extra; o.us+=k.usados; o.rest+=k.restantes; return o; }, {disp:0,us:0,rest:0});
   const enMes = (k, g) => ps.filter(p=>(!g||p.guardia===g) && DB.licencias.some(l=>l.personaId===p.id && l.franjas.some(f=>f.desde.slice(0,7)<=k && f.hasta.slice(0,7)>=k))).length;
   const porG = gs.map(g=>({g, v: dias.filter(x=>x.p.guardia===g).reduce((n,x)=>n+x.d,0)}));
   const mx = +DB.config.maxLicencia||0; let picos = 0;
@@ -1808,7 +1832,7 @@ function infLicencias(c, ps){
   + sec('Gráficos', `<div class="h-dos">${porG.length>1?graf('Días de licencia por guardia','Días hábiles dentro del período', gBarrasV(porG.map(x=>({l:'Guardia '+x.g, v:x.v, c:COL_G[x.g]})))):''}
       ${meses.length>1?graf('Personas de licencia por mes','Personas con al menos un día de licencia en el mes', gs.length>1 ? gLineas(meses.map(mesCorto), gs.map(g=>({n:'Guardia '+g, c:COL_G[g], values:meses.map(k=>enMes(k,g))}))) : gBarrasV(meses.map(k=>({l:mesCorto(k), v:enMes(k)}))), leyendaG(gs)):''}</div>`)
   + sec(`Cronograma ${esc(P)} – Listado de efectivos`, tablaH(['Apellido y nombre','G','Disponibles','Usados','Restantes','Franjas'],
-      conL.map(({p,l})=>{ const k = licDe(l); return [esc(p.nombre),p.guardia,l.disponibles,k.usados,k.restantes,l.franjas.map(f=>`${fmt(f.desde)} – ${fmt(f.hasta)}`).join('<br>')]; }), {num:[2,3,4]}))
+      conL.map(({p,l})=>{ const k = licDe(l); return [esc(p.nombre),p.guardia,dispLA(l),k.usados,k.restantes,l.franjas.map(f=>`${fmt(f.desde)} – ${fmt(f.hasta)}`).join('<br>')]; }), {num:[2,3,4]}))
   + (sinL.length ? sec('Sin licencia cargada', `<div>${sinL.map(x=>`${esc(x.p.nombre)} (${x.p.guardia})`).join(', ')}</div>`) : '')
   + `<div class="h-def">Se cuentan días hábiles: lunes a viernes sin feriados.</div>`;
 }
@@ -1835,7 +1859,7 @@ function infCapacitaciones(c, ps){
 function infCarpetas(c, ps){
   const cs = datCarpetas(ps, c.desde, c.hasta); const gs = gsDe(c, ps); const meses = mesesEntre(c.desde, c.hasta);
   const dias = cs.reduce((n,x)=>n+x.dr,0);
-  const porTipo = {}; cs.forEach(x=>porTipo[x.tipo]=(porTipo[x.tipo]||0)+x.dr);
+  const porTipo = {}; cs.forEach(x=>{ const k = etiquetaCarpeta(x); porTipo[k]=(porTipo[k]||0)+x.dr; });
   const porP = {}; cs.forEach(x=>porP[x.personaId]=(porP[x.personaId]||0)+x.dr);
   const rank = Object.entries(porP).sort((a,b)=>b[1]-a[1]).slice(0,10);
   const porG = gs.map(g=>({g, v: cs.filter(x=>persona(x.personaId)?.guardia===g).reduce((n,x)=>n+x.dr,0)}));
@@ -1844,19 +1868,20 @@ function infCarpetas(c, ps){
   const tipoTop = Object.entries(porTipo).sort((a,b)=>b[1]-a[1])[0];
   const lmE = ps.flatMap(p => episodios(p.id).filter(e => e.lm && e.ini <= c.hasta && e.fin >= c.desde).map(e => ({p, e})));
   return sec('Resumen ejecutivo', resumen([
-    lmE.length ? `<b>${lmE.length}</b> carpeta(s) superaron ${umbralLM()} días y pasaron a ser <b>licencia médica</b>: ${lmE.filter(x=>x.e.homo==='Homologada').length} homologada(s) y <b>${lmE.filter(x=>x.e.homo!=='Homologada').length} pendiente(s)</b> de homologar en Córdoba.` : '',
+    lmE.length ? `<b>${lmE.length}</b> caso(s) son <b>licencia médica</b> (${umbralLM()} días o más): ${lmE.filter(x=>x.e.homo==='Homologada').length} homologada(s) y <b>${lmE.filter(x=>x.e.homo!=='Homologada').length} pendiente(s)</b> de homologar en Córdoba.` : '',
     cs.length ? `Se registraron <b>${cs.length}</b> carpetas médicas que suman <b>${dias}</b> días de ausencia dentro del período (${fN(dias/Math.max(1,ps.length))} días promedio por persona).` : 'No hubo carpetas médicas en el período.',
     tipoTop ? `Tipo más frecuente: <b>${esc(tipoTop[0])}</b> (${tipoTop[1]} días, ${fP(pct(tipoTop[1],dias))}).` : '',
     pend.length ? `Hay <b>${pend.length}</b> certificado(s) médico(s) pendiente(s) de presentar.` : 'Todos los certificados fueron presentados.',
     hoyA.length ? `Hoy hay <b>${hoyA.length}</b> persona(s) de carpeta médica.` : ''
   ]))
-  + sec('Indicadores', kpis([[cs.length,'Carpetas médicas'],[dias,'Días de ausencia'],[lmE.length,`Licencias médicas (más de ${umbralLM()} días)`],[pend.length,'Certificados pendientes']]))
+  + sec('Indicadores', kpis([[cs.length,'Carpetas médicas'],[dias,'Días de ausencia'],[lmE.length,`Licencias médicas (${umbralLM()} días o más)`],[pend.length,'Certificados pendientes']]))
   + sec('Gráficos', `<div class="h-dos">${porG.length>1?graf('Días de carpeta médica por guardia','Días dentro del período', gBarrasV(porG.map(x=>({l:'Guardia '+x.g, v:x.v, c:COL_G[x.g]})))):''}
       ${graf('Días por tipo','', gBarrasH(Object.entries(porTipo).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({l:k, v})), {w:380, L:170}))}
       ${meses.length>1?graf('Días de carpeta médica por mes','', gBarrasV(meses.map(k=>({l:mesCorto(k), v:diasMes(k)})))):''}</div>
       ${rank.length>1?graf('Personas con más días de carpeta','Top 10 del período', gBarrasH(rank.map(([pid,v])=>({l:nombreP(pid), v, c:COL_G[persona(pid)?.guardia]}))), leyendaG(gs)):''}`)
-  + (lmE.length ? sec(`Licencias médicas (más de ${umbralLM()} días) – Homologación`, tablaH(['Apellido y nombre','G','Desde','Hasta','Días','Homologación','Fecha turno','Expediente'], lmE.map(({p,e})=>[esc(p.nombre),p.guardia,fmt(e.ini),fmt(e.fin),e.dias,e.homo==='Homologada'?'Homologada':`<b>${e.homo}</b>`,fmt(e.ref.homoFecha||''),esc(e.ref.homoExp||'')]), {num:[4]})) : '')
-  + sec('Detalle de carpetas médicas', tablaH(['Apellido y nombre','G','Desde','Hasta','Días','Tipo','Certificado'], cs.sort((a,b)=>a.inicio.localeCompare(b.inicio)).map(x=>[esc(nombreP(x.personaId)),persona(x.personaId)?.guardia||'',fmt(x.inicio),fmt(finCarpeta(x)),x.dias,esc(x.tipo),x.presento?'Presentado':'<b>Pendiente</b>']), {num:[4]}))
+  + (lmE.length ? sec(`Licencias médicas (${umbralLM()} días o más) – Homologación`, tablaH(['Apellido y nombre','G','Desde','Hasta','Días','Homologación','Fecha turno','Expediente'], lmE.map(({p,e})=>[esc(p.nombre),p.guardia,fmt(e.ini),fmt(e.fin),e.dias,e.homo==='Homologada'?'Homologada':`<b>${e.homo}</b>`,fmt(e.ref.homoFecha||''),esc(e.ref.homoExp||'')]), {num:[4]})) : '')
+  + sec('Detalle de carpetas médicas', tablaH(['Apellido y nombre','G','Desde','Hasta','Días','Tipo','Certificado'], cs.sort((a,b)=>a.inicio.localeCompare(b.inicio)).map(x=>[esc(nombreP(x.personaId)),persona(x.personaId)?.guardia||'',fmt(x.inicio),fmt(finCarpeta(x)),x.dias,esc(etiquetaCarpeta(x)),x.presento?'Presentado':'<b>Pendiente</b>']), {num:[4]}))
+  + (()=>{ const car = ps.map(p=>({p, d:diasCarrera(p.id), a:diasART(p.id)})).filter(x=>x.d||x.a).sort((a,b)=>b.d-a.d); return car.length ? sec(`Días de la carrera (tope ${topeCarrera()}) y ART`, tablaH(['Apellido y nombre','G','Carpeta + licencia médica','Quedan','ART (sin límite)'], car.map(x=>[esc(x.p.nombre),x.p.guardia,x.d>=topeCarrera()?`<b>${x.d}</b>`:x.d,Math.max(0,topeCarrera()-x.d),x.a||'']), {num:[2,3,4]})) : ''; })()
   + `<div class="h-def">Los días se cuentan corridos y solo dentro del período del informe. No se registran diagnósticos.</div>`;
 }
 function infNovedades(c, ps){
@@ -1917,14 +1942,50 @@ function infPersona(c, ps){
   + sec('Asistencia', `<div>${Object.entries(r[p.id]).map(([k,v])=>`<b>${esc(k)}</b> ${esc(codigo(k)?.nombre||'')}: ${v}`).join(' · ') || 'Sin registros.'}</div>`)
   + sec('Formularios de horas extras', tablaH(['Fecha','Tipo','Horario','Tiempo','Motivo'], hs.sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(y=>[fmt(y.fecha),tipoHora(y.tipo),horarioH(y),minHM(y.min),esc(y.motivo)])))
   + sec('Francos tomados', tablaH(['Fecha','Observaciones'], fr.map(y=>[fmt(y.fecha), esc(y.obs)+(y.forzado?' (sin saldo)':'')])))
-  + sec('Carpetas médicas', tablaH(['Desde','Hasta','Días','Tipo','Certificado'], cs.map(y=>[fmt(y.inicio),fmt(finCarpeta(y)),y.dias,esc(y.tipo),y.presento?'Presentado':'Pendiente'])))
-  + sec('Licencia anual', DB.licencias.filter(l=>l.personaId===p.id).map(l=>{ const k = licDe(l); return `<div><b>${esc(l.periodo)}</b>: ${l.disponibles} disponibles · ${k.usados} usados · ${k.restantes} restantes — ${l.franjas.map(f=>`${fmt(f.desde)} a ${fmt(f.hasta)}`).join(' · ')}</div>`; }).join('') || '<div class="h-vacio">Sin licencias cargadas.</div>')
-  + sec('Capacitaciones', tablaH(['Fecha','Tema','Horas'], caps.map(k=>[fmt(k.fecha),esc(k.tema),k.horas])));
+  + sec('Carpetas médicas', tablaH(['Desde','Hasta','Días','Tipo','Certificado'], cs.map(y=>[fmt(y.inicio),fmt(finCarpeta(y)),y.dias,esc(etiquetaCarpeta(y)),y.presento?'Presentado':'Pendiente'])))
+  + sec('Licencia anual', DB.licencias.filter(l=>l.personaId===p.id).map(l=>{ const k = licDe(l); return `<div><b>${esc(l.periodo)}</b>: ${dispLA(l)} disponibles · ${k.usados} usados · ${k.restantes} restantes — ${l.franjas.map(f=>`${fmt(f.desde)} a ${fmt(f.hasta)}`).join(' · ')}</div>`; }).join('') || '<div class="h-vacio">Sin licencias cargadas.</div>')
+  + sec('Capacitaciones', tablaH(['Fecha','Tema','Horas'], caps.map(k=>[fmt(k.fecha),esc(k.tema),k.horas])))
+  + sec('Artículos', tablaH(['Artículo','Desde','Hasta','Días'], DB.articulos.filter(a=>a.personaId===p.id && a.inicio && a.inicio<=c.hasta && finArt(a)>=c.desde).map(a=>[esc(ARTS[a.art]?.n||a.art),fmt(a.inicio),fmt(finArt(a)),a.dias])))
+  + sec('Talleres dictados', tablaH(['Desde','Tema','Guardias'], DB.talleres.filter(t=>t.personaId===p.id).map(t=>[fmt(t.desde),esc(t.tema),t.guardias])))
+  + sec('Contadores', `<div>Carpeta + licencia médica de la carrera: <b>${diasCarrera(p.id)} de ${topeCarrera()}</b> días · ART: <b>${diasART(p.id)}</b> días · Francos disponibles: <b>${s.disp}</b>${s.vencidos?` · Vencidos: ${s.vencidos}`:''}</div>`);
+}
+function infArticulos(c, ps){
+  const ids = new Set(ps.map(p=>p.id)); const gs = gsDe(c, ps);
+  const as = DB.articulos.filter(a => ids.has(a.personaId) && a.inicio && !ARTS[a.art]?.premio && a.inicio <= c.hasta && finArt(a) >= c.desde).sort((a,b)=>a.inicio.localeCompare(b.inicio));
+  const est = DB.articulos.filter(a => ids.has(a.personaId) && a.art==='55G');
+  const porArt = {}; as.forEach(a => porArt[a.art] = (porArt[a.art]||0) + (+a.dias||0));
+  const porG = gs.map(g => ({g, v: as.filter(a=>persona(a.personaId)?.guardia===g).reduce((n,a)=>n+(+a.dias||0),0)}));
+  const tot = as.reduce((n,a)=>n+(+a.dias||0),0); const top = Object.entries(porArt).sort((a,b)=>b[1]-a[1])[0];
+  return sec('Resumen ejecutivo', resumen([
+    as.length ? `Se registraron <b>${as.length}</b> artículos que suman <b>${tot}</b> días, tomados por <b>${new Set(as.map(a=>a.personaId)).size}</b> persona(s).` : 'No hubo artículos en el período.',
+    top ? `El más usado es <b>${esc(ARTS[top[0]].n)}</b> (${top[1]} días).` : '',
+    est.length ? `Licencias estímulo otorgadas: <b>${est.length}</b> (+5 días hábiles de licencia anual cada una).` : ''
+  ]))
+  + sec('Indicadores', kpis([[as.length,'Artículos'],[tot,'Días'],[new Set(as.map(a=>a.personaId)).size,'Personas'],[est.length,'Licencias estímulo']]))
+  + sec('Gráficos', `<div class="h-dos">${graf('Días por artículo','', gBarrasH(Object.entries(porArt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({l:ARTS[k].n.replace('Art. 55 inc. ','55 '), v})), {w:380, L:170}))}${porG.length>1?graf('Días de artículos por guardia','', gBarrasV(porG.map(x=>({l:'Guardia '+x.g, v:x.v, c:COL_G[x.g]})))):''}</div>`)
+  + sec('Detalle', tablaH(['Apellido y nombre','G','Artículo','Detalle','Desde','Hasta','Días'], as.map(a=>[esc(nombreP(a.personaId)),persona(a.personaId)?.guardia||'',esc(ARTS[a.art]?.n||a.art),esc([ARTS[a.art]?.subs?reglaArt(a).t:'',a.modalidad,a.familiar].filter(Boolean).join(' · ')),fmt(a.inicio),fmt(finArt(a)),a.dias]), {num:[6]}))
+  + (()=>{ const y = c.hasta.slice(0,4); const an = Object.entries(ARTS).filter(([,r])=>r.anual); const f = ps.filter(p=>an.some(([k])=>usadosArt(p.id,k,y))); return f.length ? sec(`Saldos ${y} de artículos con tope anual`, tablaH(['Apellido y nombre','G',...an.map(([k,r])=>`${k} usados (de ${r.anual})`)], f.map(p=>[esc(p.nombre),p.guardia,...an.map(([k])=>usadosArt(p.id,k,y)||'')]), {num:[2,3]})) : ''; })()
+  + (est.length ? sec('Licencias estímulo', tablaH(['Apellido y nombre','G','Año del premio','Sumada a la licencia'], est.map(a=>[esc(nombreP(a.personaId)),persona(a.personaId)?.guardia||'',a.anio,esc(a.periodo)]))) : '')
+  + `<div class="h-def">55 B y 55 H se cuentan por evento; 55 C (10 días corridos) y 55 I (20 días corridos) por año calendario. La lactancia no es ausencia: es horario reducido.</div>`;
+}
+function infTalleres(c, ps){
+  const ids = new Set(ps.map(p=>p.id)); const gs = gsDe(c, ps);
+  const ts = DB.talleres.filter(t => ids.has(t.personaId) && t.desde <= c.hasta && finTaller(t) >= c.desde).sort((a,b)=>a.desde.localeCompare(b.desde));
+  const porTema = {}; ts.forEach(t => { const k = t.tema; porTema[k] = (porTema[k]||0) + 1; });
+  const fr = ps.flatMap(p => creditos(p.id).filter(x => x.tipo==='taller' && x.fecha >= c.desde && x.fecha <= c.hasta).map(x=>({p, x})));
+  return sec('Resumen ejecutivo', resumen([
+    ts.length ? `Se dictaron <b>${ts.length}</b> talleres (${ts.reduce((n,t)=>n+(+t.guardias||0),0)} guardias) por <b>${new Set(ts.map(t=>t.personaId)).size}</b> efectivo(s).` : 'No se dictaron talleres en el período.',
+    fr.length ? `Se generaron <b>${fr.length}</b> franco(s) compensatorio(s) por talleres.` : ''
+  ]))
+  + sec('Indicadores', kpis([[ts.length,'Talleres dictados'],[ts.reduce((n,t)=>n+(+t.guardias||0),0),'Guardias de taller'],[Object.keys(porTema).length,'Temas'],[fr.length,'Francos generados']]))
+  + sec('Gráficos', `<div class="h-dos">${graf('Talleres por tema','', gBarrasH(Object.entries(porTema).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({l:k, v})), {w:380, L:150}))}${gs.length>1?graf('Talleres por guardia','', gBarrasV(gs.map(g=>({l:'Guardia '+g, v:ts.filter(t=>persona(t.personaId)?.guardia===g).length, c:COL_G[g]})))):''}</div>`)
+  + sec('Talleres dictados', tablaH(['Desde','Hasta','Apellido y nombre','G','Tema','Guardias'], ts.map(t=>[fmt(t.desde),fmt(t.hasta),esc(nombreP(t.personaId)),persona(t.personaId)?.guardia||'',esc(t.tema),t.guardias]), {num:[5]}))
+  + `<div class="h-def">Cada 2 talleres del mismo tema dictados por un efectivo generan 1 franco compensatorio (se acumulan aunque sean de años distintos).</div>`;
 }
 function informeHTML(c){
   const ps = alcance(c);
   const titulo = c.pid && c.mod==='general' ? 'Informe individual' : MODULOS_INF.find(m=>m[0]===c.mod)[1];
-  const fn = c.pid && c.mod==='general' ? infPersona : {general:infGeneral, asistencia:infAsistencia, horas:infHoras, francos:infFrancos, licencias:infLicencias, capacitaciones:infCapacitaciones, carpetas:infCarpetas, novedades:infNovedades, personal:infPersonal}[c.mod];
+  const fn = c.pid && c.mod==='general' ? infPersona : {general:infGeneral, asistencia:infAsistencia, horas:infHoras, francos:infFrancos, licencias:infLicencias, capacitaciones:infCapacitaciones, carpetas:infCarpetas, articulos:infArticulos, talleres:infTalleres, novedades:infNovedades, personal:infPersonal}[c.mod];
   const cuerpo = ps.length ? fn(c, ps) : sec('Sin datos', '<div class="h-vacio">No hay personal que coincida con el filtro elegido.</div>');
   return `<div class="h-head"><img src="logo-etac.jpg" alt="ETAC" onerror="this.remove()"><div><div class="h-inst">${esc(DB.config.institucion)}</div><div class="h-tit">${titulo}</div>
     <div class="h-sub">${textoAlcance(c, ps)}</div><div class="h-sub">Período: <b>${fmt(c.desde)}</b> al <b>${fmt(c.hasta)}</b></div></div>
@@ -2030,9 +2091,17 @@ function vConfig(){
     <div class="f"><label>Mínimo de presentes por guardia</label><input type="number" id="cfMin" value="${c.minPresentes}"></div>
     <div class="f"><label>Máximo de licencias a la vez por guardia</label><input type="number" id="cfMax" value="${c.maxLicencia}"></div>
     <div class="f"><label>Hora de cambio de guardia</label><input type="time" id="cfHG" value="${c.horaGuardia||'08:00'}"></div>
-    <div class="f"><label>Días de carpeta para licencia médica (más de…)</label><input type="number" id="cfLM" value="${c.diasLicMedica||10}"></div></div>
+    <div class="f"><label>Días para que sea licencia médica (desde…)</label><input type="number" id="cfLM" value="${c.diasLicMedica||10}"></div></div>
     <p class="muted">Con una fecha por guardia alcanza: el sistema calcula el resto cada 3 días. Hoy (${fmt(hoy())}) le toca a la <b>Guardia ${guardiaDelDia(hoy())||'?'}</b>.</p>
     <button class="btn p" onclick="guardarConfig()">Guardar</button></div>
+  <div class="card"><h2 style="margin-top:0">Francos, licencias médicas y ART</h2>
+    <p class="muted">Plazo para tomarse cada tipo de franco, en meses desde que se obtiene (0 = no vence).</p>
+    <div class="grid g4">${Object.entries(TIPOS_FR).map(([k,t])=>`<div class="f"><label>${t}</label><input type="number" min="0" id="cfV_${k}" value="${plazoFr(k)}"></div>`).join('')}
+    <div class="f"><label>Días de carpeta + licencia médica de toda la carrera</label><input type="number" min="1" id="cfCM" value="${topeCarrera()}"></div>
+    <div class="f"><label>Avisar desde (días)</label><input type="number" min="1" id="cfCA" value="${avisoCarrera()}"></div>
+    <div class="f"><label>Años seguidos de ART para incapacidad laboral</label><input type="number" min="1" id="cfAA" value="${aniosART()}"></div>
+    <div class="f"><label>Inicio de los vencimientos (lo obtenido antes vence contando desde esta fecha)</label><input type="date" id="cfFS" value="${h(c.fechaSaldoInicial||'')}"></div></div>
+    <button class="btn p" onclick="guardarConfig2()">Guardar</button></div>
   <div class="card"><h2 style="margin-top:0">Códigos de asistencia</h2>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sigla</th><th>Nombre</th><th>Fondo</th><th>Texto</th><th>Tecla</th><th>Vista</th><th></th></tr></thead><tbody>
     ${c.codigos.map((x,i)=>`<tr><td><input style="width:90px" value="${h(x.sigla)}" onchange="codSet(${i},'sigla',this.value)" ${['P','FC','CM','LA','CG'].includes(x.sigla)?'readonly title="Código del sistema"':''}></td><td><input value="${h(x.nombre)}" onchange="codSet(${i},'nombre',this.value)"></td>
@@ -2040,13 +2109,14 @@ function vConfig(){
       <td><input style="width:50px" maxlength="1" value="${h(x.tecla||'')}" onchange="codSet(${i},'tecla',this.value)"></td><td><b style="background:${x.color};color:${x.texto};padding:3px 9px;border-radius:5px">${h(x.sigla)}</b></td>
       <td>${['P','FC','CM','LA','CG'].includes(x.sigla)?'':`<button class="btn s" onclick="codDel(${i})">Quitar</button>`}</td></tr>`).join('')}</tbody></table></div>
     <button class="btn" style="margin-top:8px" onclick="codAdd()">+ Agregar código</button>
-    <p class="muted">P, FC, CM, LA y CG están conectados con otros módulos y no se pueden quitar.</p></div>
+    <p class="muted">P, FC, CM, LA, CG y ART están conectados con otros módulos y no se pueden quitar. Los artículos (55 B, 55 C…) se marcan solos en la planilla.</p></div>
   <div class="card"><h2 style="margin-top:0">Feriados (para contar días hábiles de licencia)</h2>
     <p class="muted">Uno por renglón, formato dd/mm/aaaa. Ya están cargados los mismos días que usa el cronograma de licencias 26-27 (incluye 24 y 31 de diciembre como no laborables). Revisá los feriados trasladables de cada año.</p>
     <textarea id="cfF" style="min-height:220px;font-family:monospace">${c.feriados.slice().sort().map(fmt).join('\n')}</textarea>
     <button class="btn p" onclick="guardarFeriados()">Guardar feriados</button></div>`;
 }
 function guardarConfig(){ const c = DB.config; c.institucion = val('cfI').trim()||c.institucion; GUARDIAS.forEach(g=>c.rotacion[g]=val('cfR'+g)); c.minPresentes = +val('cfMin')||0; c.maxLicencia = +val('cfMax')||0; c.horaGuardia = val('cfHG')||'08:00'; c.diasLicMedica = +val('cfLM')||10; save(); render(); toast('Configuración guardada','ok'); }
+function guardarConfig2(){ const c = DB.config; c.venceFranco = {}; Object.keys(TIPOS_FR).forEach(k => c.venceFranco[k] = Math.max(0, +val('cfV_'+k)||0)); c.carreraMed = +val('cfCM')||180; c.carreraAviso = +val('cfCA')||150; c.artAnios = +val('cfAA')||2; c.fechaSaldoInicial = val('cfFS') || c.fechaSaldoInicial; save(); render(); toast('Configuración guardada','ok'); }
 function codSet(i,k,v){ DB.config.codigos[i][k] = k==='sigla'?v.trim().toUpperCase():k==='tecla'?v.toLowerCase():v; save(); render(); }
 function codAdd(){ DB.config.codigos.splice(DB.config.codigos.length-1, 0, {sigla:'NUEVO', nombre:'Nuevo código', color:'#e5e7eb', texto:'#111827', tecla:''}); save(); render(); }
 function codDel(i){ DB.config.codigos.splice(i,1); save(); render(); }
@@ -2074,14 +2144,20 @@ async function borrarTodo(){
   if (t !== 'BORRAR') return toast('No se borró nada');
   const cfg = DB.config; DB = datosIniciales(); ['personal','horas','capacitaciones','carpetas','novedades'].forEach(k=>DB[k]=[]); DB.config = cfg; save(); render();
 }
-function migrar(d){ const b = datosIniciales(); for (const k of Object.keys(b)) if (d[k]==null) d[k] = b[k]; d.config = {...b.config, ...d.config}; if (!d.config.v3){ if (!d.config.feriados.includes('2027-06-21')) d.config.feriados.push('2027-06-21'); d.config.feriados.sort(); d.config.v3 = true; } return d; }
+function migrar(d){ const b = datosIniciales(); for (const k of Object.keys(b)) if (d[k]==null) d[k] = b[k]; d.config = {...b.config, ...d.config};
+  if (!d.config.fechaSaldoInicial) d.config.fechaSaldoInicial = hoy();
+  ['RET','AUS'].forEach(sg => { if (!d.config.codigos.some(c=>c.sigla===sg)){ const n = CODIGOS_INICIALES.find(c=>c.sigla===sg); const x = {...n}; if (d.config.codigos.some(c=>c.tecla===x.tecla)) x.tecla = ''; const i = d.config.codigos.findIndex(c=>c.sigla==='—'); d.config.codigos.splice(i<0?d.config.codigos.length:i, 0, x); } });
+  (d.carpetas||[]).forEach(c => { if (!c.clase){ const k = claseCarpeta(c); if (k !== 'FAM'){ c.clase = k; } } });
+  const fam = (d.carpetas||[]).filter(c => !c.clase && claseCarpeta(c)==='FAM');
+  fam.forEach(c => { if (!d.articulos.some(a=>a.id==='art-'+c.id)) d.articulos.push({id:'art-'+c.id, personaId:c.personaId, art:'55C', sub:'', inicio:c.inicio, dias:c.dias, modalidad:'', familiar:'', nroCert:c.nroCert||'', presento:!!c.presento, obs:c.obs||''}); });
+  if (fam.length) d.carpetas = d.carpetas.filter(c => !fam.includes(c)); if (!d.config.v3){ if (!d.config.feriados.includes('2027-06-21')) d.config.feriados.push('2027-06-21'); d.config.feriados.sort(); d.config.v3 = true; } return d; }
 
 /* =====================================================
    17. VISTA: ACERCA DE
    ===================================================== */
 function vAcerca(){
   return `<div class="card acerca"><img src="logo-etac.jpg" alt="ETAC" onerror="logoFallback(this,'ETAC')"><img src="logo-jmm.png" alt="JMM" onerror="logoFallback(this,'JMM')">
-  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 4.0</b> – Noviembre 2026</p>
+  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 5.0</b> – Noviembre 2026</p>
   <p>Autor: <b>Maldonado Jorge Matias – JMM Gestiones &amp; Tecnología</b></p>
   <p><a class="btn p" href="https://wa.me/543541633175" target="_blank" rel="noopener">WhatsApp 3541 633175</a> <a class="btn" href="mailto:jorgematiasmaldonado@gmail.com">jorgematiasmaldonado@gmail.com</a></p>
   <p class="muted">Los datos se guardan únicamente en este navegador. Hacé copias de seguridad desde Configuración.</p></div>`;
@@ -2255,7 +2331,18 @@ function mapCodigo(v){
   for (const [re, s] of sin) if (re.test(k) && codigo(s)) return s;
   return undefined; // desconocido
 }
-const tipoCarpeta = v => { const t = norm(v); if (!t) return 'Enfermedad'; if (/art|accid|trabajo/.test(t)) return 'Accidente de trabajo / ART'; if (/famil/.test(t)) return 'Familiar enfermo'; if (/enferm/.test(t)) return 'Enfermedad'; return 'Otro'; };
+function artDe(v, det){
+  const t = norm(v).replace(/[^a-z0-9 ]/g,' ');
+  if (/lact/.test(t)) return {art:'LACT'};
+  const m = t.match(/\b55\s*(?:inc(?:iso)?)?\s*([bcdeghi])\b/) || t.match(/\binc(?:iso)?\s*([bcdeghi])\b/) || t.match(/^\s*([bcdeghi])\s*$/);
+  let L = m ? m[1].toUpperCase() : (/matrim/.test(t)?'B':/famil|enfermo/.test(t)?'C':/matern/.test(t)?'D':/patern/.test(t)?'E':/estim/.test(t)?'G':/falle|duelo/.test(t)?'H':/curso|estudi|univers|terciar/.test(t)?'I':'');
+  if (!L || L==='G') return null;
+  const art = '55'+L, d = norm(det||'');
+  if (art==='55B') return {art, sub: /hij/.test(d) ? 'hijo' : 'propio'};
+  if (art==='55H') return {art, sub: /herman|suegr|abuel|niet/.test(d) ? 'otro' : 'directo'};
+  return {art};
+}
+const tipoCarpeta = v => { const t = norm(v); if (!t) return 'Carpeta médica'; if (/\bart\b|accid|trabajo/.test(t)) return 'ART'; if (/famil/.test(t)) return 'Familiar enfermo'; if (/licen/.test(t)) return 'Licencia médica'; return 'Carpeta médica'; };
 const estadoCapDe = v => { const t = norm(v); if (/aprob/.test(t)) return 'aprobado'; if (/ausen|falt|no asist/.test(t)) return 'ausente'; return 'asistio'; };
 
 /* Definición de cada importación: columnas que reconoce (en orden de prioridad), planilla modelo y reglas */
@@ -2275,6 +2362,12 @@ const IMP = {
   capacitaciones: { titulo:'Capacitaciones',
     campos:[['tema','Capacitación / tema',/capacit|tema|curso|taller/],['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo|asistente/],['dni','DNI / Legajo',/dni|legajo|documento/],['fecha','Fecha',/fecha/],['horas','Horas',/horas|duraci/],['instructor','Instructor / institución',/instruct|docente|institu|dictad/],['lugar','Lugar',/lugar|sede/],['modalidad','Modalidad',/modalid|virtual|presencial/],['estado','Asistencia',/asist|estado|resultado|aprob/]],
     ver:['nombre','dni','tema','fecha','horas','instructor','lugar','modalidad','estado'], oblig:['tema','fecha','nombre'], modelo:[['CAPACITACIÓN','FECHA','HORAS','INSTRUCTOR / INSTITUCIÓN','LUGAR','MODALIDAD','APELLIDO Y NOMBRE','DNI','ASISTENCIA'],['RCP y primeros auxilios','15/12/2026','4','Cruz Roja','Base ETAC','Presencial','PEREZ JUAN','30111222','Asistió']], anchos:[28,12,8,24,16,14,28,12,12] },
+  articulos: { titulo:'Artículos',
+    campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo/],['dni','DNI / Legajo',/dni|legajo|documento/],['articulo','Artículo',/articulo|art|inciso|inc|tipo|motivo/],['hasta','Hasta',/hasta|fin|reintegro|reincorp/],['desde','Desde',/desde|inicio|fecha/],['dias','Días',/dias|cantidad/],['detalle','Detalle / caso',/detalle|caso|parentesco|familiar|modalidad/],['nroCert','N.º de certificado',/certif|constancia|nro/],['obs','Observaciones',/observ/]],
+    ver:['nombre','dni','articulo','desde','hasta','dias','detalle','nroCert','obs'], oblig:['nombre','articulo','desde'], modelo:[['APELLIDO Y NOMBRE','DNI','ARTÍCULO','DESDE','DÍAS','DETALLE / CASO','N° CERTIFICADO','OBSERVACIONES'],['PEREZ JUAN','30111222','55 C','10/12/2026','3','Madre','5678','']], anchos:[28,12,12,14,8,26,16,26] },
+  talleres: { titulo:'Talleres de capacitación',
+    campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo|instruct|dict/],['dni','DNI / Legajo',/dni|legajo|documento/],['tema','Tema / área',/tema|area|taller|curso/],['hasta','Hasta',/hasta|fin|ultima/],['desde','Desde',/desde|inicio|fecha|primera/],['guardias','Cantidad de guardias',/guardias|cantidad/],['obs','Observaciones',/observ/]],
+    ver:['nombre','dni','tema','desde','hasta','guardias','obs'], oblig:['nombre','tema','desde'], modelo:[['APELLIDO Y NOMBRE','DNI','TEMA / ÁREA','DESDE','HASTA','CANTIDAD DE GUARDIAS','OBSERVACIONES'],['PEREZ JUAN','30111222','Socorrismo','03/12/2026','06/12/2026','2','']], anchos:[28,12,22,14,14,20,26] },
   asistencia: { titulo:'Asistencia',
     campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo/],['dni','DNI / Legajo',/dni|legajo|documento/],['fecha','Fecha',/fecha|dia/],['codigo','Código',/codigo|estado|asistencia|situacion|novedad/],['nota','Nota',/nota|observ/]],
     oblig:['nombre','fecha','codigo'] }
@@ -2392,6 +2485,25 @@ function giValidar(){
       else mal('Faltan la hora de ingreso y de salida (o la cantidad de horas)');
       if (it.calc && pid){ const k = [pid,it.calc.fecha,it.calc.desde,it.calc.hasta].join('|'); if (vistos.has(k) || DB.horas.some(x=>x.personaId===pid && x.fecha===it.calc.fecha && x.desde===it.calc.desde && x.hasta===it.calc.hasta && !x.anulado) || (v.nroForm && DB.horas.some(x=>x.personaId===pid && x.nroForm && x.nroForm===String(v.nroForm)))){ n.unshift('Ya está cargado'); col='d'; it.dup = true; } vistos.add(k); }
     }
+    if (mod==='articulos'){
+      const a = artDe(v.articulo, v.detalle); const de = fechaDe(v.desde), ha = fechaDe(v.hasta); it.calc = null;
+      if (!a) mal(`Artículo "${h(v.articulo||'')}" no reconocido`); if (!de) mal('Fecha "desde" inválida');
+      if (a && de){ const x = {art:a.art, sub:a.sub, inicio:de, dias: num(v.dias) || 0}; const r = reglaArt(x);
+        if (!x.dias && ha) x.dias = r.c==='h' ? habiles(de, ha) : diffD(de, ha) + 1;
+        if (!x.dias) x.dias = ARTS[a.art].libre ? 0 : r.d;
+        if (!x.dias) mal('Faltan los días o la fecha "hasta"');
+        else { x.modalidad = ARTS[a.art].modal ? ARTS[a.art].modal[/\b6\b|lunes|seis/.test(norm(v.detalle||'')) ? 1 : 0] : ''; x.familiar = ARTS[a.art].subs || ARTS[a.art].modal ? '' : String(v.detalle||''); it.calc = x;
+          n.unshift(`${a.art} · ${fmt(de)} al ${fmt(finArt(x))} · ${x.dias} días ${cuentaTxt(r.c)}`);
+          if (pid && DB.articulos.some(z=>z.personaId===pid && z.art===a.art && z.inicio===de)){ n[0] = 'Ya está cargado'; col = 'd'; it.dup = true; }
+          if (pid && ARTS[a.art].anual){ const u = usadosArt(pid, a.art, de.slice(0,4)); if (u + x.dias > ARTS[a.art].anual) rev(`Supera el tope anual (${u} ya usados + ${x.dias})`); } }
+      }
+    }
+    if (mod==='talleres'){
+      const de = fechaDe(v.desde), ha = fechaDe(v.hasta) || de, g = num(v.guardias) || 2; it.calc = null;
+      if (!v.tema) mal('Falta el tema'); if (!de) mal('Fecha "desde" inválida'); if (g < 2) rev('Un taller dura 2 guardias o más');
+      if (v.tema && de){ it.calc = {tema: temasIguales(String(v.tema).trim()) || String(v.tema).trim(), desde:de, hasta:ha, guardias:g, obs:String(v.obs||'')}; n.unshift(`${h(it.calc.tema)} · ${fmt(de)}${ha!==de?' al '+fmt(ha):''} · ${g} guardias`);
+        if (pid && DB.talleres.some(t=>t.personaId===pid && normNom(t.tema)===normNom(it.calc.tema) && t.desde===de)){ n[0] = 'Ya está cargado'; col = 'd'; it.dup = true; } }
+    }
     if (mod==='francos'){
       const f = fechaDe(v.fecha); it.fecha = f;
       if (!f) mal('Fecha inválida');
@@ -2407,7 +2519,7 @@ function giValidar(){
       else { if (ha) { if (ha < de) mal('"Hasta" es anterior a "desde"'); else { const d2 = diffD(de,ha)+1; if (dias && dias!==d2) rev(`Días (${dias}) no coincide con las fechas (${d2})`); dias = d2; } }
         if (!dias) mal('Falta "hasta" o la cantidad de días');
         it.calc = {inicio:de, dias:Math.max(1,Math.round(dias||1)), tipo:tipoCarpeta(v.tipo), presento: v.presento!=null ? siNo(v.presento) : !!v.nroCert, nroCert: v.nroCert!=null?String(v.nroCert):'', obs: v.obs||''};
-        if (dias > umbralLM()) rev(`Más de ${umbralLM()} días: es licencia médica y requiere homologación en Córdoba`);
+        if (dias >= umbralLM() && it.calc.tipo!=='ART') rev(`${umbralLM()} días o más: es licencia médica y requiere homologación en Córdoba`);
         if (pid && DB.carpetas.some(c=>c.personaId===pid && c.inicio===de)){ n.unshift('Ya está cargada'); col = 'd'; it.dup = true; }
         if (!n.length || n[0].indexOf('Ya')!==0) n.unshift(`${fmt(de)} · ${it.calc.dias} días · ${it.calc.tipo}`);
       }
@@ -2541,7 +2653,9 @@ function giConfirmar(){
     if (mod==='francos' && it.fecha){ const k = kAs(p.id, it.fecha); const enPl = guardiaEn(p,it.fecha)===guardiaDelDia(it.fecha) && !DB.asistencia[k];
       crear('francos', {personaId:p.id, fecha:it.fecha, obs:String(v.obs||'Importado'), forzado:!!it.sinSaldo, justif: it.sinSaldo?'Importado de planilla sin saldo':'', origen: enPl ? k : undefined});
       if (enPl){ reg.asis.push({k, prev:null}); DB.asistencia[k] = {cod:'FC', nota:''}; } }
-    if (mod==='carpetas' && it.calc){ const c = crear('carpetas', {personaId:p.id, ...it.calc}); if (c.dias > umbralLM()) c.homo = 'Pendiente'; }
+    if (mod==='articulos' && it.calc){ const x = it.calc; crear('articulos', {personaId:p.id, art:x.art, sub:x.sub||'', inicio:x.inicio, dias:x.dias, modalidad:x.modalidad||'', familiar:x.familiar||'', nroCert: v.nroCert!=null?String(v.nroCert):'', presento: !!v.nroCert, obs:String(v.obs||'')}); }
+    if (mod==='talleres' && it.calc){ crear('talleres', {personaId:p.id, ...it.calc}); }
+    if (mod==='carpetas' && it.calc){ const c = crear('carpetas', {personaId:p.id, ...it.calc}); c.clase = claseCarpeta(c); if (c.clase==='CM' && c.dias >= umbralLM()) c.clase = 'LM'; if (c.clase==='LM') c.homo = 'Pendiente'; }
     if (mod==='capacitaciones' && it.calc){ const c0 = it.calc;
       let cap = DB.capacitaciones.find(c=>norm(c.tema)===norm(c0.tema) && c.fecha===c0.fecha);
       if (!cap) cap = crear('capacitaciones', {tema:c0.tema, fecha:c0.fecha, horas:c0.horas, instructor:String(v.instructor||''), lugar:String(v.lugar||''), modalidad:/virt/i.test(v.modalidad||'')?'Virtual':'Presencial', certificado:false, obligatoria:false, asistentes:{}});
@@ -2573,6 +2687,361 @@ async function deshacerGen(mod){
   r.deshecha = true; save(); cerrarModal(); render(); toast('Importación deshecha','ok');
 }
 const btnImport = mod => `<button class="btn" onclick="abrirImport('${mod}')">📥 Importar archivo</button>`;
+
+/* =====================================================
+   23. FRANCOS POR TIPO, TALLERES, ARTÍCULOS Y LICENCIAS MÉDICAS (v5)
+   ===================================================== */
+const TIPOS_FR = { horas:'Horas extras', jefe:'Jefe de guardia', taller:'Talleres', jefatura:'Jefatura de base' };
+const COL_FR = { horas:'v', jefe:'', taller:'c', jefatura:'a' };
+const addM = (f, m) => { const y = +f.slice(0,4), mo = +f.slice(5,7)-1+m, d = +f.slice(8,10); const b = new Date(Date.UTC(y, mo, 1)); const ult = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth()+1, 0)).getUTCDate(); return iso(new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), Math.min(d, ult)))); };
+const mesTxt = k => MESES[+k.slice(5,7)-1] + ' ' + k.slice(0,4);
+const plazoFr = t => { const v = (DB.config.venceFranco||{})[t]; return v == null ? 2 : (+v||0); };   // meses; 0 = no vence
+const venceDe = (tipo, f) => plazoFr(tipo) ? addD(addM(f, plazoFr(tipo)), -1) : null;
+const porVence = (a, b) => (a.vence||'9999').localeCompare(b.vence||'9999') || a.fecha.localeCompare(b.fecha);
+
+/* ---------- Jefes de guardia: 1 franco por mes, automático ---------- */
+const esJefe = p => (p?.jefes||[]).some(j => !j.hasta);
+function mesesJefe(p){
+  const cur = hoy().slice(0,7), out = new Set();
+  (p.jefes||[]).forEach(j => { let m = j.desde; const fin = j.hasta && j.hasta < cur ? j.hasta : cur; let n = 0; while (m && m <= fin && n++ < 600){ out.add(m); m = addM(m+'-01', 1).slice(0,7); } });
+  return [...out].sort();
+}
+
+/* ---------- Talleres dictados: cada 2 del mismo tema = 1 franco (se acumula siempre) ---------- */
+const finTaller = t => t.hasta || t.desde;
+function talleresPorTema(pid){
+  const g = {};
+  DB.talleres.filter(t => t.personaId===pid).sort((a,b)=>finTaller(a).localeCompare(finTaller(b))).forEach(t => { const k = normNom(t.tema); (g[k] = g[k] || {tema:t.tema, ts:[]}).ts.push(t); });
+  return Object.values(g);
+}
+
+/* ---------- Todos los francos que obtuvo una persona (de cualquier tipo) ---------- */
+function creditos(pid){
+  const p = persona(pid); if (!p) return [];
+  const out = [];
+  let acc = p.saldoInicialMin || 0, n = Math.floor(acc/1440);
+  for (let i = 0; i < n; i++) out.push({tipo:'horas', fecha: DB.config.fechaSaldoInicial || hoy(), det:'Saldo inicial (planillas en papel)'});
+  DB.horas.filter(x => x.personaId===pid && !x.anulado).sort((a,b)=>(a.fechaHasta||a.fecha).localeCompare(b.fechaHasta||b.fecha)).forEach(x => {
+    acc += x.min; const k = Math.floor(acc/1440); while (n < k){ n++; out.push({tipo:'horas', fecha: x.fechaHasta||x.fecha, det:'Completó 24 h de horas extras'}); } });
+  mesesJefe(p).forEach(m => out.push({tipo:'jefe', fecha: m+'-01', det:'Jefe de guardia – ' + mesTxt(m)}));
+  talleresPorTema(pid).forEach(g => g.ts.forEach((t, i) => { if (i % 2 === 1) out.push({tipo:'taller', fecha: finTaller(t), det:`Talleres de ${g.tema} (${i+1} dictados)`}); }));
+  DB.otorgados.filter(o => o.personaId===pid).forEach(o => out.push({tipo:'jefatura', fecha:o.fecha, det:o.motivo || 'Autorizado por jefatura', id:o.id}));
+  const base = DB.config.fechaSaldoInicial || ''; // los obtenidos antes de la actualización vencen contando desde esa fecha
+  out.forEach(c => c.vence = venceDe(c.tipo, base && c.fecha < base ? base : c.fecha));
+  return out.sort((a,b)=>a.fecha.localeCompare(b.fecha));
+}
+/* Cada franco tomado descuenta un franco obtenido: el elegido, o el que vence antes */
+function estadoFrancos(pid, al = hoy()){
+  const cr = creditos(pid);
+  const fr = DB.francos.filter(x => x.personaId===pid).sort((a,b)=>a.fecha.localeCompare(b.fecha) || String(a.id).localeCompare(String(b.id)));
+  const asign = {};
+  const libre = f => c => !c.usado && c.fecha <= f.fecha && (!c.vence || c.vence >= f.fecha);
+  fr.forEach(f => {
+    let c = f.pref && TIPOS_FR[f.pref] ? cr.filter(x => x.tipo===f.pref && libre(f)(x)).sort(porVence)[0] : null;
+    if (!c) c = cr.filter(libre(f)).sort(porVence)[0];
+    if (c){ c.usado = f.id; asign[f.id] = c; }
+  });
+  // francos tomados sin saldo: se cubren con el próximo que obtenga
+  fr.filter(f => !asign[f.id]).forEach(f => { const c = cr.filter(x => !x.usado && x.fecha > f.fecha).sort((a,b)=>a.fecha.localeCompare(b.fecha))[0]; if (c){ c.usado = f.id; asign[f.id] = c; } });
+  const vig = cr.filter(c => !c.usado && c.fecha <= al && (!c.vence || c.vence >= al));
+  const venc = cr.filter(c => !c.usado && c.vence && c.vence < al);
+  return {cr, fr, asign, vig, venc, deuda: fr.filter(f => !asign[f.id]).length};
+}
+
+/* ---------- Artículos (derechos del personal) ---------- */
+const ARTS = {
+  '55B': {n:'Art. 55 inc. B – Matrimonio', ini:'Fecha del matrimonio', subs:{propio:{t:'Matrimonio propio', d:15, c:'h'}, hijo:{t:'Matrimonio de un hijo/a', d:3, c:'c'}}},
+  '55C': {n:'Art. 55 inc. C – Asistencia a familiar enfermo', ini:'Desde', d:10, c:'c', anual:10, libre:true},
+  '55D': {n:'Art. 55 inc. D – Maternidad', ini:'Fecha de nacimiento', d:180, c:'c'},
+  'LACT':{n:'Período de lactancia', ini:'Desde', d:90, c:'c', modal:['12 h (una guardia)','6 h de lunes a viernes'], trabaja:true},
+  '55E': {n:'Art. 55 inc. E – Paternidad', ini:'Fecha de nacimiento', d:8, c:'c'},
+  '55G': {n:'Art. 55 inc. G – Licencia estímulo', d:5, c:'h', premio:true, trabaja:true},
+  '55H': {n:'Art. 55 inc. H – Fallecimiento de familiar', ini:'Fecha del fallecimiento', subs:{directo:{t:'Cónyuge, padre/madre o hijo/a', d:5, c:'h'}, otro:{t:'Hermano/a, suegro/a, abuelo/a o nieto/a', d:3, c:'h'}}},
+  '55I': {n:'Art. 55 inc. I – Curso no policial', ini:'Desde', d:20, c:'c', anual:20, libre:true}
+};
+const reglaArt = a => { const r = ARTS[a.art] || {}; return r.subs ? (r.subs[a.sub] || Object.values(r.subs)[0]) : r; };
+const cuentaTxt = c => c==='h' ? 'hábiles' : 'corridos';
+function finHabiles(ini, n, fer){ fer = fer || feriadoSet(); let f = ini, k = 0, g = 0; while (g++ < 800){ const d = D(f).getUTCDay(); if (d>0 && d<6 && !fer.has(f)){ k++; if (k >= n) return f; } f = addD(f,1); } return f; }
+const finArt = a => { const r = reglaArt(a), n = Math.max(1, +a.dias||1); return r.c==='h' ? finHabiles(a.inicio, n) : addD(a.inicio, n-1); };
+const articuloEn = (pid, f) => DB.articulos.find(a => a.personaId===pid && !ARTS[a.art]?.trabaja && a.inicio && inRange(f, a.inicio, finArt(a)));
+const usadosArt = (pid, art, y, sinId) => DB.articulos.filter(a => a.personaId===pid && a.art===art && a.id!==sinId && String(a.inicio||'').startsWith(y)).reduce((n,a)=>n+(+a.dias||0),0);
+const extraLA = l => DB.articulos.filter(a => a.art==='55G' && a.personaId===l.personaId && a.periodo===l.periodo).reduce((n,a)=>n+(+a.dias||0),0);
+
+/* ---------- Carpetas médicas, licencias médicas y ART ---------- */
+const claseCarpeta = c => c.clase || (/\bart\b|accid|trabajo/i.test(c.tipo||'') ? 'ART' : /famil/i.test(c.tipo||'') ? 'FAM' : /licen/i.test(c.tipo||'') ? 'LM' : 'CM');
+const CLASES_C = { CM:'Carpeta médica', LM:'Licencia médica', ART:'ART', FAM:'Familiar enfermo (pasar a Artículos)' };
+function etiquetaCarpeta(c){ const k = claseCarpeta(c); if (k==='ART' || k==='FAM') return CLASES_C[k]; const e = episodioDe(c); return e && e.lm ? 'Licencia médica' : 'Carpeta médica'; }
+const topeCarrera = () => +DB.config.carreraMed || 180;
+const avisoCarrera = () => +DB.config.carreraAviso || 150;
+const aniosART = () => +DB.config.artAnios || 2;
+function diasCarrera(pid){ const p = persona(pid); return (+p?.diasMedPrev||0) + DB.carpetas.filter(c => c.personaId===pid && ['CM','LM'].includes(claseCarpeta(c))).reduce((n,c)=>n+(+c.dias||0),0); }
+function diasART(pid){ const p = persona(pid); return (+p?.diasARTPrev||0) + DB.carpetas.filter(c => c.personaId===pid && claseCarpeta(c)==='ART').reduce((n,c)=>n+(+c.dias||0),0); }
+function episodiosART(pid){
+  const cs = DB.carpetas.filter(c => c.personaId===pid && claseCarpeta(c)==='ART').sort((a,b)=>a.inicio.localeCompare(b.inicio)); const eps = []; let cur = null;
+  cs.forEach(c => { const f = finCarpeta(c); if (cur && c.inicio <= addD(cur.fin,1)){ cur.cs.push(c); if (f > cur.fin) cur.fin = f; } else { cur = {cs:[c], ini:c.inicio, fin:f}; eps.push(cur); } });
+  eps.forEach(e => { e.dias = diffD(e.ini, e.fin) + 1; e.limite = addD(addM(e.ini, 12*aniosART()), -1); e.cumple = e.fin >= e.limite; e.marca = e.cs.find(c => c.incap); e.incap = !!(e.cumple || e.marca); });
+  return eps;
+}
+const artIncapacidad = ids => DB.personal.filter(p => !ids || ids.has(p.id)).flatMap(p => episodiosART(p.id).filter(e => e.incap || diffD(hoy(), e.limite) <= 60 && e.fin >= hoy()).map(e => ({p, e})));
+const alertasCarrera = ids => DB.personal.filter(p => (!ids || ids.has(p.id)) && p.activo).map(p => ({p, d: diasCarrera(p.id)})).filter(x => x.d >= avisoCarrera()).sort((a,b)=>b.d-a.d);
+
+/* =====================================================
+   FRANCOS: vista nueva (reemplaza la anterior)
+   ===================================================== */
+function vFrancos(){
+  const ps = activos().filter(pasa); const t = hoy();
+  const est = {}; ps.forEach(p => est[p.id] = estadoFrancos(p.id));
+  const lista = DB.francos.filter(x=>pasaId(x.personaId)&&(!filtroFmes||x.fecha.startsWith(filtroFmes))).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  const tipoDe = x => { const e = est[x.personaId] || estadoFrancos(x.personaId); est[x.personaId] = e; const c = e.asign[x.id]; return c ? `<span class="tag ${COL_FR[c.tipo]}">${TIPOS_FR[c.tipo]}</span>` : '<span class="tag r">Sin saldo</span>'; };
+  const porVencer = ps.flatMap(p => est[p.id].vig.filter(c => c.vence && diffD(t, c.vence) <= 15).map(c => ({p, c}))).sort((a,b)=>a.c.vence.localeCompare(b.c.vence));
+  const vencidos = ps.flatMap(p => est[p.id].venc.filter(c => diffD(c.vence, t) <= 60).map(c => ({p, c}))).sort((a,b)=>b.c.vence.localeCompare(a.c.vence));
+  const jefes = ps.filter(esJefe); const mes = t.slice(0,7);
+  const tabla = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Persona</th><th>Se descontó de</th><th>Observaciones</th><th>Origen</th><th class="noprint"></th></tr></thead>
+  <tbody>${arr.map(x=>`<tr><td>${fmt(x.fecha)}</td><td>${h(nombreP(x.personaId))}</td><td>${tipoDe(x)}</td><td>${h(x.obs)}${x.forzado?`<br><span class="tag a">Sin saldo – ${h(x.justif)}</span>`:''}</td><td>${x.origen?'Planilla':'Manual'}</td><td class="noprint"><button class="btn s" onclick="borrarFranco('${x.id}')">Eliminar</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sin francos.</td></tr>'}</tbody></table></div>`;
+  const tSaldo = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th>${Object.values(TIPOS_FR).map(x=>`<th class="num">${x}</th>`).join('')}<th class="num">Disponibles</th><th class="num">Vencidos</th><th>Próximo vencimiento</th></tr></thead><tbody>
+    ${arr.map(p=>{ const e = est[p.id]; const pt = {}; e.vig.forEach(c=>pt[c.tipo]=(pt[c.tipo]||0)+1); const disp = e.vig.length - e.deuda; const pr = e.vig.filter(c=>c.vence).sort(porVence)[0];
+      return `<tr><td><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button>${esJefe(p)?' <span class="tag">Jefe de guardia</span>':''}</td>${Object.keys(TIPOS_FR).map(k=>`<td class="num">${pt[k]||''}</td>`).join('')}
+      <td class="num">${disp>0?`<span class="tag v">${disp}</span>`:disp<0?`<span class="tag r">${disp}</span>`:'0'}</td><td class="num">${e.venc.length||''}</td><td>${pr?`${fmt(pr.vence)} <span class="muted">(${TIPOS_FR[pr.tipo]})</span>`:'—'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">Nadie coincide con el filtro.</td></tr>'}</tbody></table></div>`;
+  const otg = DB.otorgados.filter(o => pasaId(o.personaId)).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  return `<h1>Francos compensatorios</h1>
+  ${barra('francos', `<div><label>Mes</label><input type="month" value="${filtroFmes}" onchange="filtroFmes=this.value;render()"></div>`)}
+  ${porVencer.length?`<div class="warn"><b>⏰ Francos que vencen en los próximos 15 días (${porVencer.length})</b><div style="margin-top:4px">${porVencer.map(({p,c})=>`<span class="tag a" style="margin:2px">${h(p.nombre)}: ${TIPOS_FR[c.tipo]} – vence ${fmt(c.vence)}</span>`).join('')}</div></div>`:''}
+  ${vencidos.length?`<div class="err"><b>Francos vencidos sin usar (últimos 60 días): ${vencidos.length}</b><div style="margin-top:4px">${vencidos.map(({p,c})=>`<span class="tag r" style="margin:2px">${h(p.nombre)}: ${TIPOS_FR[c.tipo]} – venció ${fmt(c.vence)}</span>`).join('')}</div></div>`:''}
+  ${grupo('fra-form', 'Registrar franco tomado', null, `<div class="pad"><div class="row">
+    <div><label>Persona</label><select id="fp" onchange="infoF()"><option value="">Elegir…</option>${optPersonasF()}</select></div>
+    <div><label>Fecha del franco</label><input type="date" id="ff" value="${t}"></div>
+    <div><label>Descontar de</label><select id="fpref" onchange="infoF()"><option value="">Automático (el que vence antes)</option>${Object.entries(TIPOS_FR).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
+    <div style="flex:1 1 200px"><label>Observaciones</label><input id="fo" style="width:100%"></div>
+    <button class="btn p" onclick="guardarFranco()">Registrar</button></div><div id="finfo" class="muted" style="margin-top:8px"></div>
+    <p class="muted">También se registran solos al marcar <b>FC</b> en la planilla de asistencia (se descuenta el que vence antes).</p></div>`)}
+  ${jefes.length?grupo('fra-jefes', `Jefes de guardia – franco de ${mesTxt(mes)}`, jefes.length, `<div class="pad">${jefes.map(p=>{ const e = est[p.id]; const c = e.cr.find(x=>x.tipo==='jefe' && x.fecha===mes+'-01'); const f = c && c.usado ? DB.francos.find(x=>x.id===c.usado) : null;
+    return `<div class="lst-item"><span><b>${h(p.nombre)}</b> (Guardia ${p.guardia})</span><span>${f?`<span class="tag v">Lo toma el ${fmt(f.fecha)}</span>`:`<span class="tag a">Sin fecha asignada</span> <button class="btn s p" onclick="asignarJefe('${p.id}')">Asignar día</button>`}</span></div>`; }).join('')}
+    <p class="muted">El franco del mes se genera solo el día 1. Acá se carga el día en que se lo toma, según lo que pida el jefe de guardia.</p></div>`):''}
+  ${grupo('fra-otg', 'Otorgar franco autorizado por jefatura de base', otg.length||null, `<div class="pad"><div class="row">
+    <div><label>Persona</label><select id="opP"><option value="">Elegir…</option>${optPersonasF()}</select></div>
+    <div><label>Fecha en que se otorga</label><input type="date" id="opF" value="${t}"></div>
+    <div style="flex:1 1 200px"><label>Motivo</label><input id="opM" style="width:100%"></div>
+    <div><label>Autorizó</label><input id="opA"></div>
+    <button class="btn p" onclick="otorgarJefatura()">Otorgar</button></div>
+    ${otg.length?`<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Fecha</th><th>Persona</th><th>Motivo</th><th>Autorizó</th><th>Vence</th><th class="noprint"></th></tr></thead><tbody>${otg.map(o=>`<tr><td>${fmt(o.fecha)}</td><td>${h(nombreP(o.personaId))}</td><td>${h(o.motivo)}</td><td>${h(o.autorizo)}</td><td>${fmt(venceDe('jefatura',o.fecha))||'No vence'}</td><td class="noprint"><button class="btn s" onclick="borrarOtorgado('${o.id}')">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`:''}</div>`, false)}
+  <h2>Saldo de francos por persona</h2>
+  <p class="muted" style="margin-top:-6px">Plazos para tomarlos: ${Object.entries(TIPOS_FR).map(([k,v])=>`${v}: <b>${plazoFr(k)?plazoFr(k)+' mes(es)':'no vence'}</b>`).join(' · ')} <span class="noprint">(se cambian en Configuración)</span>.</p>
+  ${gsVisibles().map(g=>{ const arr = ps.filter(p=>p.guardia===g); return grupo('fra-sal-'+g, tituloG(g), arr.length, tSaldo(arr)); }).join('')}
+  <h2>Francos tomados</h2>
+  <div class="row noprint" style="margin-bottom:8px">${btnImport('francos')}<button class="btn" onclick="exportCSV('francos.csv',[['Fecha','Persona','Guardia','Se descontó de','Observaciones','Sin saldo','Justificación'],...DB.francos.filter(x=>pasaId(x.personaId)&&(!filtroFmes||x.fecha.startsWith(filtroFmes))).map(x=>{ const c = estadoFrancos(x.personaId).asign[x.id]; return [fmt(x.fecha),nombreP(x.personaId),persona(x.personaId)?.guardia,c?TIPOS_FR[c.tipo]:'Sin saldo',x.obs,x.forzado?'Sí':'',x.justif||'']; })])">Exportar CSV</button><button class="btn" onclick="imprimir()">Imprimir</button></div>
+  ${printHead('Francos compensatorios')}
+  ${gsVisibles().map(g=>{ const arr = lista.filter(x=>persona(x.personaId)?.guardia===g); return grupo('fra-'+g, tituloG(g), arr.length, tabla(arr)); }).join('')}
+  ${printFoot()}`;
+}
+function infoF(){
+  const p = val('fp'); if (!p) return $('#finfo').innerHTML='';
+  const s = saldo(p);
+  $('#finfo').innerHTML = `Francos disponibles: <b>${s.disp}</b>${Object.keys(s.porTipo).length?' ('+Object.entries(s.porTipo).map(([k,v])=>`${TIPOS_FR[k]}: ${v}`).join(' · ')+')':''}${s.prox?` · Próximo vencimiento: <b>${fmt(s.prox.vence)}</b> (${TIPOS_FR[s.prox.tipo]})`:''} · Faltan ${minHM(s.resto)} de horas extras para el próximo.`;
+}
+async function guardarFranco(){
+  const pid = val('fp'), f = val('ff'), pref = val('fpref'); if (!pid||!f) return alert('Elegí persona y fecha');
+  const s = saldo(pid); let forz=false, just='';
+  if (pref && !s.porTipo[pref] && s.disp >= 1 && !(await confirmar(`${nombreP(pid)} no tiene francos de "${TIPOS_FR[pref]}" disponibles. Se va a descontar el que vence antes. ¿Continuar?`))) return;
+  if (s.disp < 1){ just = await confirmar(`${nombreP(pid)} no tiene francos disponibles. ¿Registrarlo igual?`, true); if (!just) return; forz = true; }
+  const obs = val('fo'); const k = kAs(pid,f);
+  const enPlanilla = guardiaEn(persona(pid),f)===guardiaDelDia(f) && !DB.asistencia[k];
+  DB.francos.push({id:uid(), personaId:pid, fecha:f, obs, pref: pref||undefined, forzado:forz, justif:just, origen: enPlanilla ? k : undefined});
+  if (enPlanilla) DB.asistencia[k] = {cod:'FC', nota:''};
+  save(); render(); toast('Franco registrado','ok');
+}
+function asignarJefe(pid){
+  modal(`<h2>Franco de jefe de guardia</h2><p><b>${h(nombreP(pid))}</b> – franco de ${mesTxt(hoy().slice(0,7))}</p>
+  <div class="f"><label>Día en que se lo toma</label><input type="date" id="ajF" value="${hoy()}"></div>
+  <div class="f"><label>Observaciones</label><input id="ajO" value="Franco mensual de jefe de guardia"></div>
+  <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarJefe('${pid}')">Guardar</button></div>`);
+}
+function guardarJefe(pid){
+  const f = val('ajF'); if (!f) return alert('Elegí la fecha');
+  const k = kAs(pid,f); const enPl = guardiaEn(persona(pid),f)===guardiaDelDia(f) && !DB.asistencia[k];
+  DB.francos.push({id:uid(), personaId:pid, fecha:f, obs:val('ajO'), pref:'jefe', origen: enPl ? k : undefined});
+  if (enPl) DB.asistencia[k] = {cod:'FC', nota:'Franco de jefe de guardia'};
+  cerrarModal(); save(); render(); toast('Franco del jefe de guardia registrado','ok');
+}
+function otorgarJefatura(){
+  const pid = val('opP'), f = val('opF'); if (!pid || !f) return alert('Elegí persona y fecha');
+  DB.otorgados.push({id:uid(), personaId:pid, fecha:f, tipo:'jefatura', motivo:val('opM').trim(), autorizo:val('opA').trim()});
+  save(); render(); toast(`Franco otorgado a ${nombreP(pid)}${venceDe('jefatura',f)?' – vence el '+fmt(venceDe('jefatura',f)):''}`,'ok');
+}
+async function borrarOtorgado(id){ if (!(await confirmar('¿Eliminar este franco otorgado por jefatura?'))) return; DB.otorgados = DB.otorgados.filter(o=>o.id!==id); save(); render(); }
+
+/* =====================================================
+   TALLERES DE CAPACITACIÓN (dictados por el efectivo)
+   ===================================================== */
+function vTalleres(){
+  const ps = activos().filter(pasa);
+  const lista = DB.talleres.filter(t=>pasaId(t.personaId)).sort((a,b)=>finTaller(b).localeCompare(finTaller(a)));
+  const temas = [...new Set(DB.talleres.map(t=>t.tema))].sort();
+  const res = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th>Talleres por tema</th><th class="num">Talleres</th><th class="num">Francos generados</th><th>Para el próximo franco</th></tr></thead><tbody>
+    ${arr.map(p=>{ const gs = talleresPorTema(p.id); const n = gs.reduce((k,g)=>k+g.ts.length,0); const fr = gs.reduce((k,g)=>k+Math.floor(g.ts.length/2),0);
+      return `<tr><td><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button></td><td>${gs.map(g=>`<span class="tag" style="margin:2px">${h(g.tema)}: ${g.ts.length}</span>`).join('')}</td><td class="num">${n}</td><td class="num">${fr?`<span class="tag v">${fr}</span>`:'0'}</td><td>${gs.filter(g=>g.ts.length%2).map(g=>`Falta 1 de ${h(g.tema)}`).join(' · ')||'—'}</td></tr>`; }).join('')}</tbody></table></div>`;
+  return `<h1>Talleres de capacitación</h1>
+  ${barra('')}
+  <div class="okbox">Talleres que <b>dicta el efectivo</b> (forestal, socorrismo u otra área técnica). Cada taller dura 2 guardias o más. Por cada <b>2 talleres del mismo tema</b> se le otorga <b>1 franco compensatorio</b> automáticamente. Los talleres se acumulan siempre, aunque sean de años distintos.</div>
+  <div class="row noprint" style="margin:10px 0"><button class="btn p" onclick="editarTaller()">+ Cargar taller</button>${btnImport('talleres')}<button class="btn" onclick="imprimir()">Imprimir</button></div>
+  ${printHead('Talleres de capacitación')}
+  ${gsVisibles().map(g=>{ const arr = ps.filter(p=>p.guardia===g && DB.talleres.some(t=>t.personaId===p.id)); return grupo('tal-'+g, tituloG(g), arr.length, arr.length?res(arr):'<div class="pad muted">Nadie de esta guardia dictó talleres.</div>'); }).join('')}
+  ${grupo('tal-lista', 'Talleres cargados', lista.length, `<div class="tbl-wrap"><table class="tbl" id="tblT"><thead><tr><th>Desde</th><th>Hasta</th><th>Persona</th><th>Tema / área</th><th class="num">Guardias</th><th>Observaciones</th><th class="noprint"></th></tr></thead><tbody>
+    ${lista.map(t=>`<tr><td>${fmt(t.desde)}</td><td>${fmt(t.hasta)}</td><td>${h(nombreP(t.personaId))}</td><td>${h(t.tema)}</td><td class="num">${t.guardias||''}</td><td>${h(t.obs)}</td><td class="noprint"><button class="btn s" onclick="editarTaller('${t.id}')">Editar</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Todavía no hay talleres cargados.</td></tr>'}</tbody></table></div>`)}
+  <datalist id="dlTemas">${temas.map(x=>`<option value="${h(x)}">`).join('')}</datalist>
+  ${printFoot()}`;
+}
+function editarTaller(id){
+  const t = id ? DB.talleres.find(x=>x.id===id) : {personaId:'', tema:'', desde:hoy(), hasta:'', guardias:2, obs:''};
+  const temas = [...new Set(DB.talleres.map(x=>x.tema))].sort();
+  modal(`<h2>${id?'Editar':'Cargar'} taller dictado</h2><div class="grid g2">
+    <div class="f"><label>Efectivo que lo dictó *</label><select id="tp"><option value="">Elegir…</option>${optPersonas(t.personaId,true)}</select></div>
+    <div class="f"><label>Tema o área *</label><input id="tt" list="dlTemas2" value="${h(t.tema)}" placeholder="Ej.: Socorrismo, Forestal…"><datalist id="dlTemas2">${temas.map(x=>`<option value="${h(x)}">`).join('')}</datalist></div>
+    <div class="f"><label>Primera guardia</label><input type="date" id="td" value="${t.desde}"></div>
+    <div class="f"><label>Última guardia</label><input type="date" id="th" value="${t.hasta||''}"></div>
+    <div class="f"><label>Cantidad de guardias (2 o más)</label><input type="number" min="2" id="tg" value="${t.guardias||2}"></div>
+    <div class="f"><label>Observaciones</label><input id="to" value="${h(t.obs)}"></div></div>
+    <p class="muted">Escribí el tema siempre igual (por ejemplo "Socorrismo") para que los talleres se sumen juntos.</p>
+  <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarTaller('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarTaller('${id||''}')">Guardar</button></div>`);
+}
+function guardarTaller(id){
+  const pid = val('tp'), tema = val('tt').trim(), de = val('td'), ha = val('th') || val('td'), g = +val('tg')||0;
+  if (!pid || !tema || !de) return alert('Completá efectivo, tema y fecha');
+  if (ha < de) return alert('La última guardia no puede ser anterior a la primera');
+  if (g < 2) return alert('Un taller tiene que durar 2 guardias o más');
+  const ex = temasIguales(tema); const temaF = ex || tema;
+  const antes = Math.floor((talleresPorTema(pid).find(x=>normNom(x.tema)===normNom(temaF))?.ts.length||0)/2);
+  let t = id ? DB.talleres.find(x=>x.id===id) : null; if (!t){ t = {id:uid()}; DB.talleres.push(t); }
+  Object.assign(t, {personaId:pid, tema:temaF, desde:de, hasta:ha, guardias:g, obs:val('to').trim()});
+  save(); cerrarModal(); render();
+  const n = talleresPorTema(pid).find(x=>normNom(x.tema)===normNom(temaF))?.ts.length||0;
+  if (!id && Math.floor(n/2) > antes) toast(`🎉 ${nombreP(pid)} completó ${n} talleres de ${temaF}: se le otorgó 1 franco compensatorio.`, 'ok');
+  else toast(`Taller guardado. ${nombreP(pid)} lleva ${n} taller(es) de ${temaF}${n%2?' – le falta 1 para el próximo franco':''}.`, 'ok');
+}
+const temasIguales = tema => DB.talleres.map(t=>t.tema).find(x => normNom(x)===normNom(tema));
+async function borrarTaller(id){ if (!(await confirmar('¿Eliminar este taller? Si con él se había generado un franco, ese franco se quita.'))) return; DB.talleres = DB.talleres.filter(t=>t.id!==id); save(); cerrarModal(); render(); }
+
+/* =====================================================
+   ARTÍCULOS
+   ===================================================== */
+let filtroArtAnio = '';
+function vArticulos(){
+  const tab = UI.artTab || 'registros'; const t = hoy(); const y = filtroArtAnio || t.slice(0,4);
+  const ps = activos().filter(pasa);
+  const hoyA = DB.articulos.filter(a => pasaId(a.personaId) && a.inicio && !ARTS[a.art]?.premio && inRange(t, a.inicio, finArt(a)));
+  let cuerpo = '';
+  if (tab==='registros'){
+    const lista = DB.articulos.filter(a => pasaId(a.personaId) && !ARTS[a.art]?.premio && (!filtroArtAnio || String(a.inicio).startsWith(filtroArtAnio))).sort((a,b)=>b.inicio.localeCompare(a.inicio));
+    const tabla = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Persona</th><th>Artículo</th><th>Detalle</th><th>Desde</th><th>Hasta</th><th class="num">Días</th><th>Certificado</th><th>Obs.</th><th class="noprint"></th></tr></thead><tbody>
+      ${arr.map(a=>{ const r = reglaArt(a); return `<tr><td>${h(nombreP(a.personaId))}</td><td><b>${h(a.art)}</b> <span class="muted">${h(ARTS[a.art]?.n.split('– ')[1]||'')}</span></td><td>${h([ARTS[a.art]?.subs?r.t:'', a.modalidad, a.familiar].filter(Boolean).join(' · '))}</td><td>${fmt(a.inicio)}</td><td>${fmt(finArt(a))}</td><td class="num">${a.dias} <span class="muted">${cuentaTxt(r.c)}</span></td><td>${a.presento?'<span class="tag v">Presentado</span>':'<span class="tag a">Pendiente</span>'} ${h(a.nroCert||'')}</td><td>${h(a.obs)}</td><td class="noprint"><button class="btn s" onclick="editarArticulo('${a.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Sin registros.</td></tr>'}</tbody></table></div>`;
+    cuerpo = gsVisibles().map(g=>{ const arr = lista.filter(a=>persona(a.personaId)?.guardia===g); return grupo('art-'+g, tituloG(g), arr.length, tabla(arr)); }).join('');
+  } else if (tab==='saldos'){
+    const anuales = Object.entries(ARTS).filter(([,r])=>r.anual);
+    const evs = Object.entries(ARTS).filter(([,r])=>!r.anual && !r.premio);
+    cuerpo = `<p class="muted">Año ${y}. Los artículos con tope anual se descuentan del total del año calendario.</p>` + gsVisibles().map(g=>{ const arr = ps.filter(p=>p.guardia===g);
+      return grupo('art-sal-'+g, tituloG(g), arr.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th>${anuales.map(([k,r])=>`<th class="num">${k} (${r.anual} días)</th>`).join('')}${evs.map(([k])=>`<th class="num">${k}</th>`).join('')}<th>Licencia estímulo</th></tr></thead><tbody>
+      ${arr.map(p=>`<tr><td><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button></td>${anuales.map(([k,r])=>{ const u = usadosArt(p.id,k,y); return `<td class="num">${u?`${u} usados · <b class="${r.anual-u<0?'tag r':''}">${r.anual-u}</b> quedan`:`<span class="muted">${r.anual} disponibles</span>`}</td>`; }).join('')}
+        ${evs.map(([k])=>{ const n = DB.articulos.filter(a=>a.personaId===p.id && a.art===k && String(a.inicio).startsWith(y)).reduce((s,a)=>s+(+a.dias||0),0); return `<td class="num">${n||''}</td>`; }).join('')}
+        <td>${DB.articulos.filter(a=>a.personaId===p.id && a.art==='55G').map(a=>`<span class="tag v">${a.anio} → ${h(a.periodo)}</span>`).join(' ')||''}</td></tr>`).join('')}</tbody></table></div>`); }).join('');
+  } else {
+    const ye = UI.estAnio || String(+t.slice(0,4)-1);
+    const per = periodos(); const ev = ps.map(p=>({p, ...evalEstimulo(p, ye)}));
+    const yaT = p => DB.articulos.find(a=>a.personaId===p.id && a.art==='55G' && a.anio===ye);
+    cuerpo = `<div class="card"><div class="row">
+      <div><label>Año evaluado</label><input type="number" style="width:100px" value="${ye}" onchange="UI.estAnio=this.value;render()"></div>
+      <div><label>Sumar a la licencia anual del período</label><select id="estPer">${per.map(x=>`<option>${h(x)}</option>`).join('')}</select></div>
+      <div><label>&nbsp;</label><button class="btn p" onclick="otorgarEstimulo('${ye}')">Otorgar a los seleccionados</button></div></div>
+      <p class="muted" style="margin-bottom:0">Le corresponde a quien en ${ye} no faltó ningún día (salvo francos compensatorios), ni se retiró de la guardia, ni tuvo carpeta médica, licencia médica, ART o artículos. Se revisa lo cargado en Asistencia, Carpetas médicas y Artículos: si la planilla del año no está completa, revisalo antes de otorgar.</p></div>`
+      + gsVisibles().map(g=>{ const arr = ev.filter(x=>x.p.guardia===g);
+      return grupo('est-'+g, tituloG(g), `${arr.filter(x=>x.ok).length} cumplen`, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="noprint"></th><th>Apellido y nombre</th><th>Resultado</th><th>Motivos / avisos</th></tr></thead><tbody>
+      ${arr.map(x=>{ const ya = yaT(x.p); return `<tr><td class="noprint">${ya?'':`<input type="checkbox" class="estChk" value="${x.p.id}" ${x.ok?'checked':''}>`}</td><td>${h(x.p.nombre)}</td><td>${ya?`<span class="tag v">Otorgada (${h(ya.periodo)})</span> <button class="btn s noprint" onclick="quitarEstimulo('${ya.id}')">Quitar</button>`:x.ok?'<span class="tag v">Cumple</span>':'<span class="tag r">No cumple</span>'}</td><td style="font-size:13px">${[...x.mot, ...x.aviso.map(a=>`<span class="muted">${a}</span>`)].join(' · ')||'—'}</td></tr>`; }).join('')}</tbody></table></div>`); }).join('');
+  }
+  return `<h1>Artículos</h1>
+  ${barra('articulos', tab!=='estimulo'?`<div><label>Año</label><input style="width:90px" value="${filtroArtAnio}" placeholder="${tab==='saldos'?t.slice(0,4):'Todos'}" onchange="filtroArtAnio=this.value;render()"></div>`:'')}
+  <div class="row noprint" style="margin-bottom:10px"><button class="btn p" onclick="editarArticulo()">+ Nuevo artículo</button>${btnImport('articulos')}<button class="btn" onclick="imprimir()">Imprimir</button></div>
+  <div class="card"><h3 style="margin-top:0">De artículo hoy (${hoyA.length})</h3>${hoyA.length?hoyA.map(a=>`<span class="tag a" style="margin:3px">${h(nombreP(a.personaId))} – ${h(a.art)} – vuelve el ${fmt(addD(finArt(a),1))}</span>`).join(''):'<span class="muted">Nadie.</span>'}
+  ${(()=>{ const l = DB.articulos.filter(a=>a.art==='LACT' && pasaId(a.personaId) && inRange(t,a.inicio,finArt(a))); return l.length?`<div style="margin-top:6px">En período de lactancia: ${l.map(a=>`<span class="tag c" style="margin:2px">${h(nombreP(a.personaId))} – ${h(a.modalidad||'')} hasta ${fmt(finArt(a))}</span>`).join('')}</div>`:''; })()}</div>
+  <div class="tabs noprint">${[['registros','Registros'],['saldos','Saldos por persona'],['estimulo','Licencia estímulo']].map(([k,x])=>`<button class="${k===tab?'act':''}" onclick="UI.artTab='${k}';render()">${x}</button>`).join('')}</div>
+  ${printHead('Artículos')}${cuerpo}${printFoot()}`;
+}
+function evalEstimulo(p, y){
+  const d = y+'-01-01', hh = y+'-12-31', mot = [], aviso = [];
+  const okC = ['P','FC','LA','CG','PASIVA','CAP','—'];
+  let reg = 0; const malos = {};
+  for (const [k, v] of Object.entries(DB.asistencia)){ if (!k.startsWith(p.id+'|')) continue; const f = k.slice(k.indexOf('|')+1); if (f < d || f > hh || !v.cod) continue; reg++; if (!okC.includes(v.cod)) malos[v.cod] = (malos[v.cod]||0)+1; }
+  Object.entries(malos).forEach(([k,n]) => mot.push(`${codigo(k)?.nombre||k}: ${n}`));
+  const cs = DB.carpetas.filter(c => c.personaId===p.id && c.inicio <= hh && finCarpeta(c) >= d);
+  if (cs.length) mot.push(`${cs.length} carpeta(s) / licencia(s) médica(s) o ART`);
+  const as = DB.articulos.filter(a => a.personaId===p.id && !ARTS[a.art]?.trabaja && a.inicio && a.inicio <= hh && finArt(a) >= d);
+  if (as.length) mot.push(`Artículos: ${as.map(a=>a.art).join(', ')}`);
+  if (p.ingreso && p.ingreso > d) aviso.push(`Ingresó el ${fmt(p.ingreso)}`);
+  if (!reg) aviso.push('Sin asistencia cargada en el año');
+  return {ok: !mot.length, mot, aviso};
+}
+function otorgarEstimulo(y){
+  const per = val('estPer'); const ids = $$('.estChk').filter(c=>c.checked).map(c=>c.value);
+  if (!ids.length) return alert('Marcá al menos una persona');
+  ids.forEach(pid => DB.articulos.push({id:'est-'+y+'-'+pid, personaId:pid, art:'55G', anio:y, periodo:per, dias:5, inicio:'', obs:`Premio por presentismo ${y}`}));
+  save(); render(); toast(`Licencia estímulo otorgada a ${ids.length} persona(s): +5 días hábiles en la licencia anual ${per}.`, 'ok');
+}
+async function quitarEstimulo(id){ if (!(await confirmar('¿Quitar esta licencia estímulo? Se descuentan los 5 días de la licencia anual.'))) return; DB.articulos = DB.articulos.filter(a=>a.id!==id); save(); render(); }
+function editarArticulo(id){
+  const a = id ? DB.articulos.find(x=>x.id===id) : {personaId:'', art:'55C', sub:'', inicio:hoy(), dias:'', modalidad:'', familiar:'', nroCert:'', presento:false, obs:''};
+  window._art = {...a};
+  modal(`<h2>${id?'Editar':'Nuevo'} artículo</h2><div id="artForm"></div>
+  <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarArticulo('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarArticulo('${id||''}')">Guardar</button></div>`);
+  formArt();
+}
+function formArt(campo){
+  const a = window._art;
+  if (campo){ ['personaId','art','sub','inicio','dias','modalidad','familiar','nroCert','obs'].forEach(k => { const e = $('#ar_'+k); if (e) a[k] = e.value; }); a.presento = $('#ar_presento')?.checked;
+    if (campo==='art' || campo==='sub'){ const r0 = ARTS[a.art]; if (r0.subs && !r0.subs[a.sub]) a.sub = Object.keys(r0.subs)[0]; if (!r0.libre) a.dias = reglaArt(a).d; else a.dias = ''; } }
+  const R = ARTS[a.art]; if (R.subs && !R.subs[a.sub]) a.sub = Object.keys(R.subs)[0];
+  const r = reglaArt(a); if (!R.libre && !a.dias) a.dias = r.d;
+  const y = String(a.inicio||hoy()).slice(0,4); const u = R.anual && a.personaId ? usadosArt(a.personaId, a.art, y, a.id) : 0;
+  $('#artForm').innerHTML = `<div class="grid g2">
+    <div class="f"><label>Persona *</label><select id="ar_personaId" onchange="formArt('p')"><option value="">Elegir…</option>${optPersonas(a.personaId,true)}</select></div>
+    <div class="f"><label>Artículo *</label><select id="ar_art" onchange="formArt('art')">${Object.entries(ARTS).filter(([,x])=>!x.premio).map(([k,x])=>`<option value="${k}" ${k===a.art?'selected':''}>${h(x.n)}</option>`).join('')}</select></div>
+    ${R.subs?`<div class="f"><label>Caso</label><select id="ar_sub" onchange="formArt('sub')">${Object.entries(R.subs).map(([k,x])=>`<option value="${k}" ${k===a.sub?'selected':''}>${h(x.t)} – ${x.d} días ${cuentaTxt(x.c)}</option>`).join('')}</select></div>`:''}
+    ${R.modal?`<div class="f"><label>Modalidad elegida</label><select id="ar_modalidad">${R.modal.map(x=>`<option ${x===a.modalidad?'selected':''}>${h(x)}</option>`).join('')}</select></div>`:''}
+    ${a.art==='55H'||a.art==='55C'?`<div class="f"><label>Familiar (parentesco)</label><input id="ar_familiar" value="${h(a.familiar||'')}"></div>`:''}
+    <div class="f"><label>${h(R.ini||'Desde')}</label><input type="date" id="ar_inicio" value="${h(a.inicio||'')}" onchange="formArt('i')"></div>
+    <div class="f"><label>Días (${cuentaTxt(r.c)})</label><input type="number" min="1" id="ar_dias" value="${h(a.dias||'')}" oninput="formArt('d')"></div>
+    <div class="f"><label>Hasta (calculado)</label><div style="font-weight:800;padding-top:6px">${a.inicio && a.dias ? fmt(finArt(a)) + ' · vuelve el ' + fmt(addD(finArt(a),1)) : '—'}</div></div>
+    <div class="f"><label>N.º de certificado / constancia</label><input id="ar_nroCert" value="${h(a.nroCert||'')}"></div>
+    <div class="f"><label>&nbsp;</label><label><input type="checkbox" id="ar_presento" ${a.presento?'checked':''}> Presentó la documentación</label></div></div>
+    <div class="f"><label>Observaciones</label><input id="ar_obs" value="${h(a.obs||'')}"></div>
+    <div class="okbox" style="margin-top:8px">${R.anual ? `Tope: <b>${R.anual} días ${cuentaTxt(r.c)} por año calendario</b>.${a.personaId?` En ${y} ya usó <b>${u}</b>: le quedan <b>${R.anual-u}</b>.`:''}` : `Corresponden <b>${r.d} días ${cuentaTxt(r.c)}</b>${R.ini&&R.ini!=='Desde'?' a partir de la '+R.ini.toLowerCase():''}.`}${a.art==='55C'?' Si el certificado es por 3 días, se descuentan los 3 (aunque coincidan con guardia y francos).':''}${a.art==='LACT'?' Durante la lactancia el efectivo trabaja con horario reducido: no se marca como ausencia.':''}</div>`;
+  if (campo==='d' || campo==='i'){ const e = $('#ar_'+(campo==='d'?'dias':'inicio')); if (e){ e.focus(); try{ const n = e.value.length; if (e.type!=='date') e.setSelectionRange(n,n); }catch(x){} } }
+}
+async function guardarArticulo(id){
+  formArt('x'); const a = window._art; const R = ARTS[a.art], r = reglaArt(a);
+  if (!a.personaId) return alert('Elegí la persona'); if (!a.inicio) return alert('Falta la fecha'); a.dias = Math.max(1, +a.dias||0); if (!a.dias) return alert('Faltan los días');
+  if (R.anual){ const u = usadosArt(a.personaId, a.art, a.inicio.slice(0,4), a.id); if (u + a.dias > R.anual && !(await confirmar(`${nombreP(a.personaId)} supera el tope de ${R.anual} días del ${a.art} en ${a.inicio.slice(0,4)} (ya usó ${u} y ahora suma ${a.dias}). ¿Guardar igual?`))) return; }
+  else if (a.dias > r.d && !(await confirmar(`Corresponden ${r.d} días y cargaste ${a.dias}. ¿Guardar igual?`))) return;
+  let x = id ? DB.articulos.find(z=>z.id===id) : null; if (!x){ x = {id:uid()}; DB.articulos.push(x); }
+  Object.assign(x, {personaId:a.personaId, art:a.art, sub: R.subs ? a.sub : '', inicio:a.inicio, dias:a.dias, modalidad: R.modal ? (a.modalidad || R.modal[0]) : '', familiar:a.familiar||'', nroCert:a.nroCert||'', presento:!!a.presento, obs:a.obs||''});
+  save(); cerrarModal(); render(); toast(`${a.art} guardado: ${fmt(x.inicio)} al ${fmt(finArt(x))}.`, 'ok');
+}
+async function borrarArticulo(id){ if (!(await confirmar('¿Eliminar este artículo?'))) return; DB.articulos = DB.articulos.filter(a=>a.id!==id); save(); cerrarModal(); render(); }
+
+/* ---------- Extender una licencia médica o ART ---------- */
+function extenderCarpeta(id){
+  const c = DB.carpetas.find(x=>x.id===id); const fin = finCarpeta(c);
+  modal(`<h2>Extender ${etiquetaCarpeta(c).toLowerCase()}</h2><p><b>${h(nombreP(c.personaId))}</b> · desde ${fmt(c.inicio)} · hoy termina el <b>${fmt(fin)}</b></p>
+  <div class="grid g2"><div class="f"><label>Nueva fecha de fin (según el médico)</label><input type="date" id="exF" min="${addD(fin,1)}" value="${addD(fin,7)}"></div>
+  <div class="f"><label>N.º de certificado de la extensión</label><input id="exC"></div></div>
+  <div class="f"><label>Observaciones</label><input id="exO"></div>
+  ${(c.ext||[]).length?`<h3>Extensiones anteriores</h3><ul>${c.ext.map(e=>`<li>${fmt(e.desde)} al ${fmt(e.hasta)}${e.cert?' · cert. '+h(e.cert):''}${e.obs?' · '+h(e.obs):''}</li>`).join('')}</ul>`:''}
+  <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarExtension('${id}')">Extender</button></div>`);
+}
+function guardarExtension(id){
+  const c = DB.carpetas.find(x=>x.id===id); const fin = finCarpeta(c); const nf = val('exF');
+  if (!nf || nf <= fin) return alert('La nueva fecha tiene que ser posterior al ' + fmt(fin));
+  c.ext = c.ext || []; c.ext.push({desde:addD(fin,1), hasta:nf, cert:val('exC').trim(), obs:val('exO').trim(), cargada:hoy()});
+  c.dias = diffD(c.inicio, nf) + 1;
+  if (claseCarpeta(c)==='CM' && episodioDe(c)?.lm) c.clase = 'LM';
+  save(); cerrarModal(); render(); toast(`Extendida hasta el ${fmt(nf)} (${c.dias} días). Reincorpora el ${fmt(addD(nf,1))}.`, 'ok');
+}
 
 /* =====================================================
    21. APLICACIÓN INSTALABLE (celular y computadora)
@@ -2617,7 +3086,7 @@ const esAdmin = () => !SES || SES.perfil?.rol === 'admin';
 const soloLectura = () => !!SES && SES.perfil?.rol !== 'admin';
 
 /* ---------- Cada dato del sistema se convierte en una fila ---------- */
-const COLS = ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones'];
+const COLS = ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones','talleres','articulos','otorgados'];
 function guardiaDeReg(col, o){
   if (col==='personal') return o.guardia || null;
   if (col==='novedades') return o.guardia || null;
@@ -2642,7 +3111,7 @@ function aplicarReg(r){
   if (r.borrado){ if (i >= 0) arr.splice(i,1); }
   else if (i >= 0) arr[i] = r.data; else arr.push(r.data);
 }
-function baseVacia(){ const d = datosIniciales(); ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones'].forEach(k=>d[k]=[]); d.asistencia = {}; return d; }
+function baseVacia(){ const d = datosIniciales(); COLS.forEach(k=>d[k]=[]); d.asistencia = {}; return d; }
 
 /* ---------- Detectar cambios locales y ponerlos en la cola ---------- */
 function detectarCambios(){
@@ -2857,7 +3326,7 @@ window.addEventListener('online', () => { estadoSync(); if (SES){ enviar().then(
 window.addEventListener('offline', estadoSync);
 
 /* ---------- Rescate de los datos locales anteriores a la nube ---------- */
-const NOMBRES_COL = {personal:'personas', horas:'horas extras', francos:'francos', licencias:'licencias', capacitaciones:'capacitaciones', carpetas:'carpetas médicas', cambios:'cambios de guardia', novedades:'novedades', importaciones:'importaciones'};
+const NOMBRES_COL = {personal:'personas', horas:'horas extras', francos:'francos', licencias:'licencias', capacitaciones:'capacitaciones', carpetas:'carpetas médicas', cambios:'cambios de guardia', novedades:'novedades', importaciones:'importaciones', talleres:'talleres', articulos:'artículos', otorgados:'francos otorgados'};
 function faltantesLocal(viejo){
   const f = {}; let total = 0;
   for (const col of COLS){ const ids = new Set((DB[col]||[]).map(x=>x.id)); f[col] = (viejo[col]||[]).filter(x => x && x.id && !ids.has(x.id)); total += f[col].length; }
@@ -2905,7 +3374,7 @@ const normNom = t => String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpp
 // Devuelve el plan sin tocar nada: grupos de la misma persona y a quién se conserva
 function planDuplicados(db){
   const refs = {}; const suma = id => { if (id) refs[id] = (refs[id]||0) + 1; };
-  for (const col of ['horas','francos','licencias','carpetas','novedades','cambios']) (db[col]||[]).forEach(x => { suma(x.personaId); suma(x.conId); });
+  for (const col of ['horas','francos','licencias','carpetas','novedades','cambios','talleres','articulos','otorgados']) (db[col]||[]).forEach(x => { suma(x.personaId); suma(x.conId); });
   Object.keys(db.asistencia||{}).forEach(k => suma(k.split('|')[0]));
   (db.capacitaciones||[]).forEach(c => Object.keys(c.asistentes||{}).forEach(suma));
   const grupos = {};
@@ -2927,7 +3396,8 @@ function aplicarUnificacion(db, plan){
   for (const g of plan){
     for (const d of g.sobran){
       mapa[d.id] = g.queda.id;
-      for (const k of ['dni','cargo','tel','ingreso','obs']) if (!g.queda[k] && d[k]) g.queda[k] = d[k];
+      for (const k of ['dni','cargo','tel','ingreso','obs','diasMedPrev','diasARTPrev']) if (!g.queda[k] && d[k]) g.queda[k] = d[k];
+      if (!(g.queda.jefes||[]).length && (d.jefes||[]).length) g.queda.jefes = d.jefes;
       if (!g.queda.saldoInicialMin && d.saldoInicialMin) g.queda.saldoInicialMin = d.saldoInicialMin;
     }
   }
@@ -2935,7 +3405,7 @@ function aplicarUnificacion(db, plan){
   const borrar = new Set(Object.keys(mapa));
   db.personal = db.personal.filter(p => !borrar.has(p.id));
   let iguales = 0;
-  for (const col of ['horas','francos','licencias','carpetas','novedades','cambios']){
+  for (const col of ['horas','francos','licencias','carpetas','novedades','cambios','talleres','articulos','otorgados']){
     const vistos = new Set();
     db[col] = (db[col]||[]).filter(x => {
       if (x.personaId) x.personaId = M(x.personaId);
