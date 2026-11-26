@@ -2756,7 +2756,10 @@ async function ingresar(){
   if (!navigator.onLine) return pantallaLogin('Para ingresar la primera vez hace falta internet.');
   localStorage.setItem('etac_ultimo_email', c.email);
   const {data, error} = await SB.auth.signInWithPassword(c);
-  if (error) return pantallaLogin(/confirm/i.test(error.message) ? 'Tenés que confirmar tu correo: revisá tu bandeja de entrada (y el spam).' : 'Correo o contraseña incorrectos.');
+  if (error) return pantallaLogin(/confirm/i.test(error.message) ? 'Tenés que confirmar tu correo: revisá tu bandeja de entrada (y el spam).'
+    : /invalid login|invalid credentials/i.test(error.message) ? 'Correo o contraseña incorrectos. Si no te acordás la contraseña, tocá "Olvidé mi contraseña".'
+    : /rate|too many/i.test(error.message) ? 'Demasiados intentos seguidos. Esperá unos minutos y probá de nuevo.'
+    : 'No se pudo ingresar: ' + h(error.message));
   await iniciarSesion(data.session);
 }
 async function crearCuenta(){
@@ -2794,11 +2797,12 @@ async function cargarPerfil(uid, email){
     if (!data){ const r = await SB.rpc('reclamar_invitacion'); if (r.error) throw r.error; data = r.data && r.data.user_id ? r.data : null; }
     if (data) localStorage.setItem('etac_perfil_'+uid, JSON.stringify(data)); else localStorage.removeItem('etac_perfil_'+uid);
     return data;
-  }catch(e){ console.warn(e); return cache; }
+  }catch(e){ console.warn(e); if (cache) return cache; return {error: e.message || String(e)}; }
 }
 async function iniciarSesion(session){
   const uid = session.user.id, email = session.user.email;
   const perfil = await cargarPerfil(uid, email);
+  if (perfil && perfil.error) return pantallaLogin(`No se pudo leer tu usuario en la base de datos: <b>${h(perfil.error)}</b>. Revisá que el archivo SQL se haya ejecutado completo en Supabase.`);
   if (!perfil) return pantallaLogin(`La cuenta <b>${h(email)}</b> todavía no tiene acceso al sistema. Pedile al administrador que autorice tu correo y volvé a ingresar.`);
   if (!perfil.activo) return pantallaLogin('Tu usuario está desactivado. Consultá con el administrador.');
   SES = {uid, email, perfil};
