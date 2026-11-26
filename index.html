@@ -2082,9 +2082,9 @@ function vConfig(){
   ${typeof SES!=='undefined'&&SES&&esAdmin()?`<div class="card"><h2 style="margin-top:0">🛟 Datos anteriores de este equipo</h2>
     <p>Lo que este equipo tenía cargado <b>antes de usar la nube</b> sigue guardado acá y nunca se borra. Si algo de eso no aparece en la nube, podés recuperarlo.</p>
     <button class="btn" onclick="rescateLocal()">Recuperar los datos que este equipo tenía antes de la nube</button></div>`:''}
-  ${esAdmin()?`<div class="card"><h2 style="margin-top:0">👥 Personal duplicado</h2>
-    <p>Si una persona aparece más de una vez (por ejemplo, porque se cargaron datos desde varios equipos), este botón las une en una sola ficha sin perder lo cargado.</p>
-    <button class="btn" onclick="revisarDuplicados()">Buscar y unificar duplicados</button></div>`:''}
+  ${esAdmin()?`<div class="card"><h2 style="margin-top:0">🧹 Datos duplicados</h2>
+    <p>Si una persona, un franco, una carpeta u otro registro aparece más de una vez (por ejemplo, porque se cargaron datos desde varios equipos), este botón muestra qué está repetido y deja una sola copia, sin perder lo cargado.</p>
+    <button class="btn" onclick="revisarDuplicados()">Buscar y quitar duplicados</button></div>`:''}
   <div class="card"><h2 style="margin-top:0">Institución y rotación de guardias</h2><div class="grid g4">
     <div class="f" style="grid-column:1/-1"><label>Nombre de la institución (encabezados e impresiones)</label><input id="cfI" value="${h(c.institucion)}"></div>
     ${GUARDIAS.map(g=>`<div class="f"><label>Un día que trabajó la Guardia ${g}</label><input type="date" id="cfR${g}" value="${c.rotacion[g]||''}"></div>`).join('')}
@@ -3360,7 +3360,7 @@ async function subirRescate(){
   const {f, total} = faltantesLocal(RESCATE);
   for (const col of COLS) DB[col] = (DB[col]||[]).concat(f[col]);
   for (const k of f.asistencia) DB.asistencia[k] = RESCATE.asistencia[k];
-  aplicarUnificacion(DB, planDuplicados(DB));
+  aplicarUnificacion(DB, planDuplicados(DB)); aplicarRegistros(DB, planRegistros(DB));
   cerrarModal();
   await Store.set(claveDatos(), JSON.parse(JSON.stringify(DB)));
   render(); detectarCambios(); await guardarSync(); estadoSync();
@@ -3430,23 +3430,79 @@ function aplicarUnificacion(db, plan){
   db.asistencia = asis;
   return {personas: borrar.size, iguales};
 }
+/* ---------- Registros duplicados (mismo dato cargado desde varios equipos) ---------- */
+const nt = t => norm(String(t||'')).replace(/\s+/g,' ').trim();
+const CLAVES_DUP = {
+  francos:        {t:'Francos tomados', k:x=>[x.personaId,x.fecha], d:x=>fmt(x.fecha)},
+  carpetas:       {t:'Carpetas, licencias médicas y ART', k:x=>[x.personaId,x.inicio], d:x=>`${fmt(x.inicio)} (${x.dias} días)`},
+  horas:          {t:'Horas extras', k:x=>[x.personaId,x.fecha,x.desde||'',x.hasta||'',x.desde?'':x.min], d:x=>`${fmt(x.fecha)} ${x.desde||''}${x.hasta?'–'+x.hasta:''}`},
+  licencias:      {t:'Licencia anual', k:x=>[x.personaId,x.periodo], d:x=>`Período ${x.periodo}`},
+  capacitaciones: {t:'Capacitaciones', k:x=>[nt(x.tema),x.fecha], d:x=>`${x.tema} ${fmt(x.fecha)}`, sinP:true},
+  articulos:      {t:'Artículos', k:x=>[x.personaId,x.art,x.art==='55G'?x.anio:x.inicio], d:x=>`${x.art} ${x.inicio?fmt(x.inicio):x.anio||''}`},
+  talleres:       {t:'Talleres', k:x=>[x.personaId,normNom(x.tema),x.desde], d:x=>`${x.tema} ${fmt(x.desde)}`},
+  otorgados:      {t:'Francos de jefatura', k:x=>[x.personaId,x.fecha,nt(x.motivo)], d:x=>fmt(x.fecha)},
+  novedades:      {t:'Novedades', k:x=>[x.fecha,x.guardia||'',nt(x.texto)], d:x=>`${fmt(x.fecha)} ${String(x.texto||'').slice(0,40)}`, sinP:true},
+  cambios:        {t:'Cambios de guardia', k:x=>[x.personaId,x.conId,x.fecha], d:x=>fmt(x.fecha)}
+};
+const lleno = v => !(v==null || v==='' || v===false || (Array.isArray(v)&&!v.length) || (typeof v==='object' && !Array.isArray(v) && !Object.keys(v).length));
+function puntaje(col, x){
+  let n = Object.values(x).filter(lleno).length;
+  if (col==='carpetas') n += (+x.dias||0)*100 + (x.ext||[]).length*10 + (x.homo?5:0);
+  if (col==='horas' && !x.anulado) n += 1000;
+  if (col==='licencias') n += (x.franjas||[]).length*10;
+  if (col==='capacitaciones') n += Object.keys(x.asistentes||{}).length;
+  if (col==='francos' && x.origen) n += 5;
+  return n;
+}
+function planRegistros(db){
+  const plan = {};
+  for (const [col, def] of Object.entries(CLAVES_DUP)){
+    const g = {};
+    (db[col]||[]).forEach(x => { const k = JSON.stringify(def.k(x)); (g[k] = g[k] || []).push(x); });
+    const rep = Object.values(g).filter(a => a.length > 1).map(a => { a.sort((x,y)=>puntaje(col,y)-puntaje(col,x)); return {queda:a[0], sobran:a.slice(1)}; });
+    if (rep.length) plan[col] = rep;
+  }
+  return plan;
+}
+function aplicarRegistros(db, plan){
+  let n = 0;
+  for (const [col, grupos] of Object.entries(plan)){
+    const borrar = new Set();
+    grupos.forEach(({queda:q, sobran}) => sobran.forEach(o => {
+      borrar.add(o); n++;
+      for (const [k, v] of Object.entries(o)) if (!['id','importId','anulado','motivoAnulacion','forzado','justif','ejemplo'].includes(k) && !lleno(q[k]) && lleno(v)) q[k] = JSON.parse(JSON.stringify(v));
+      if (col==='licencias'){ const ks = new Set(q.franjas.map(f=>f.desde+'|'+f.hasta)); (o.franjas||[]).forEach(f=>{ if (!ks.has(f.desde+'|'+f.hasta)){ q.franjas.push({...f}); ks.add(f.desde+'|'+f.hasta); } }); q.franjas.sort((a,b)=>a.desde.localeCompare(b.desde)); q.disponibles = Math.max(+q.disponibles||0, +o.disponibles||0); }
+      if (col==='capacitaciones') for (const [pid, v] of Object.entries(o.asistentes||{})) if (!q.asistentes[pid]) q.asistentes[pid] = v;
+      if (col==='carpetas' && (o.ext||[]).length){ q.ext = q.ext || []; const ks = new Set(q.ext.map(e=>e.hasta)); o.ext.forEach(e=>{ if (!ks.has(e.hasta)) q.ext.push({...e}); }); }
+      if (col==='carpetas' && o.presento) q.presento = true;
+    }));
+    db[col] = db[col].filter(x => !borrar.has(x));
+  }
+  return n;
+}
 async function revisarDuplicados(){
-  if (!esAdmin()) return toast('Solo el administrador puede unificar el personal.','e');
-  const plan = planDuplicados(DB);
-  if (!plan.length) return modal(`<h2>👥 Personal duplicado</h2><div class="okbox">No hay personas repetidas. Todo en orden.</div><div class="acc"><button class="btn" onclick="cerrarModal()">Cerrar</button></div>`);
-  const n = plan.reduce((a,g) => a + g.sobran.length, 0);
-  modal(`<h2>👥 Personal duplicado</h2>
-    <p>Hay <b>${plan.length} personas</b> cargadas más de una vez (${n} copias de más):</p>
-    <div style="max-height:230px;overflow:auto;border:1px solid var(--bd,#ddd);border-radius:8px;padding:6px 12px;margin-bottom:10px"><ul style="margin:0;padding-left:18px">${plan.map(g => `<li>${h(g.queda.nombre)} – Guardia ${h(g.queda.guardia)} <span class="muted">(${g.sobran.length+1} veces)</span></li>`).join('')}</ul></div>
-    <div class="warn">Al unificar, queda <b>una sola ficha por persona</b> y todo lo cargado en las copias (horas, francos, licencias, carpetas, asistencia, capacitaciones) pasa a esa ficha. Los registros que estaban repetidos iguales quedan una sola vez. No se separan personas con DNI distinto.</div>
+  if (!esAdmin()) return toast('Solo el administrador puede quitar duplicados.','e');
+  const copia = JSON.parse(JSON.stringify(DB));
+  const pp = planDuplicados(copia); aplicarUnificacion(copia, pp);
+  const pr = planRegistros(copia);
+  const nP = pp.reduce((a,g)=>a+g.sobran.length,0), nR = Object.values(pr).reduce((a,gs)=>a+gs.reduce((b,g)=>b+g.sobran.length,0),0);
+  if (!nP && !nR) return modal(`<h2>🧹 Duplicados</h2><div class="okbox">No hay personas ni registros repetidos. Todo en orden.</div><div class="acc"><button class="btn" onclick="cerrarModal()">Cerrar</button></div>`);
+  const nom = x => x.personaId ? h(nombreP(x.personaId)) : '';
+  const lista = (items) => `<div style="max-height:170px;overflow:auto;border:1px solid var(--bd,#ddd);border-radius:8px;padding:4px 12px;margin:4px 0 10px"><ul style="margin:4px 0;padding-left:18px">${items}</ul></div>`;
+  modal(`<h2>🧹 Duplicados encontrados</h2>
+    ${nP?`<h3>Personas cargadas más de una vez: ${pp.length} (${nP} copias de más)</h3>${lista(pp.map(g=>`<li>${h(g.queda.nombre)} – Guardia ${h(g.queda.guardia)} <span class="muted">(${g.sobran.length+1} veces)</span></li>`).join(''))}`:''}
+    ${Object.entries(pr).map(([col, gs])=>{ const def = CLAVES_DUP[col]; const k = gs.reduce((b,g)=>b+g.sobran.length,0);
+      return `<h3>${def.t}: ${k} repetido(s)</h3>${lista(gs.map(g=>`<li>${nom(g.queda)}${nom(g.queda)?' – ':''}${h(def.d(g.queda))} <span class="muted">(${g.sobran.length+1} copias)</span></li>`).join(''))}`; }).join('')}
+    <div class="warn">Se deja <b>una sola copia</b> de cada registro: la más completa. Lo que solo tenía otra copia (certificado, observaciones, franjas de licencia, asistentes) se pasa a la que queda. ${nP?'Las personas repetidas quedan en una sola ficha con todo lo cargado. ':''}Los cambios llegan solos a los demás equipos.</div>
     <p class="muted">Recomendado: antes descargá una copia de seguridad.</p>
-    <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn" onclick="exportarBackup()">Descargar copia</button><button class="btn p" onclick="unificarDuplicados()">Unificar ahora</button></div>`);
+    <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn" onclick="exportarBackup()">Descargar copia</button><button class="btn p" onclick="unificarDuplicados()">Quitar duplicados</button></div>`, 'xl');
 }
 async function unificarDuplicados(){
   if (!esAdmin()) return;
   const r = aplicarUnificacion(DB, planDuplicados(DB));
+  const n = aplicarRegistros(DB, planRegistros(DB));
   cerrarModal(); save(); render();
-  toast(`Listo: se quitaron ${r.personas} fichas repetidas${r.iguales?` y ${r.iguales} registros duplicados`:''}. Los otros equipos se actualizan solos.`, 'ok');
+  toast(`Listo: se quitaron ${r.personas} ficha(s) de personas repetidas y ${n + r.iguales} registro(s) duplicados. Los otros equipos se actualizan solos.`, 'ok');
 }
 
 /* ---------- Usuarios (solo administrador) ---------- */
