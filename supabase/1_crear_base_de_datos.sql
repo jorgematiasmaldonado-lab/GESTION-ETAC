@@ -213,3 +213,13 @@ begin
     values ('jorgematiasmaldonado@gmail.com', 'Jorge Maldonado', b, 'admin');
   end if;
 end $$;
+
+-- ---------- 10. Permisos de acceso para los usuarios que ingresan ----------
+--  (los proyectos nuevos de Supabase no los dan solos; la seguridad fina la dan las reglas RLS de arriba)
+grant usage on schema public to authenticated;
+grant select                         on public.bases        to authenticated;
+grant select, update, delete         on public.perfiles     to authenticated;
+grant select, insert, update, delete on public.invitaciones to authenticated;
+grant select, insert, update         on public.registros    to authenticated;
+grant select                         on public.historial    to authenticated;
+grant execute on function public.mi_base(), public.mi_rol(), public.mi_guardia() to authenticated;
