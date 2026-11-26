@@ -1,7 +1,7 @@
 {
   "name": "Gestión de Personal – ETAC",
   "short_name": "Personal ETAC",
-  "description": "Asistencia, horas extras, francos, licencias, carpetas médicas, capacitaciones e informes de las guardias de ETAC. Desarrollado por JMM Gestiones y Tecnologías.",
+  "description": "Asistencia, horas extras, francos, licencias, carpetas médicas, capacitaciones e informes de las guardias de ETAC. Desarrollado por JMM Gestiones & Tecnología.",
   "lang": "es-AR",
   "start_url": "./index.html",
   "scope": "./",

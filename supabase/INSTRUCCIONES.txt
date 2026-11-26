@@ -1,0 +1,92 @@
+SISTEMA DE GESTIÓN DE PERSONAL – ETAC · VERSIÓN 4 (BASE EN LÍNEA)
+Cómo conectar el sistema con Supabase. Se hace una sola vez (unos 15 minutos).
+JMM Gestiones & Tecnología – Jorge Maldonado
+
+------------------------------------------------------------------
+PASO 1 · Liberar un lugar en tu plan gratis
+------------------------------------------------------------------
+El plan gratis permite 2 proyectos activos (los pausados no cuentan).
+En supabase.com/dashboard abrí un proyecto que no uses y pausalo
+(Project Settings → General → Pause project) o borralo.
+
+------------------------------------------------------------------
+PASO 2 · Crear el proyecto
+------------------------------------------------------------------
+- New project → Nombre: gestion-etac
+- Database Password: inventá una y guardala en un lugar seguro.
+- Region: South America (São Paulo), la más cercana.
+
+------------------------------------------------------------------
+PASO 3 · Crear las tablas y la seguridad
+------------------------------------------------------------------
+- Menú izquierdo → SQL Editor → New query.
+- Abrí el archivo 1_crear_base_de_datos.sql, copiá TODO y pegalo.
+- En la sección 9 del final está el nombre de la base y tu correo
+  como primer administrador. Cambialos si hace falta.
+- Tocá RUN. Tiene que decir "Success. No rows returned".
+
+------------------------------------------------------------------
+PASO 4 · Direcciones de la app (para los correos de confirmación)
+------------------------------------------------------------------
+Authentication → URL Configuration:
+- Site URL:      https://jorgematiasmaldonado-lab.github.io/GESTION-ETAC/
+- Redirect URLs: agregá esa misma dirección.
+
+Opcional: el correo de confirmación de Supabase gratis tiene un límite de
+envíos por hora. Si los correos no llegan, en Authentication → Sign In /
+Providers → Email podés desactivar "Confirm email". Es seguro: solo
+entran los correos que vos autorices desde el sistema.
+
+------------------------------------------------------------------
+PASO 5 · Pegar las claves en la app
+------------------------------------------------------------------
+- Project Settings → API (o "Data API" / "API Keys"). Copiá:
+    · Project URL   (ej.: https://abcdxyz.supabase.co)
+    · la clave anon public (o "publishable")
+- Abrí index.html con el Bloc de notas, buscá PEGAR_AQUI y reemplazá:
+    url: 'PEGAR_AQUI_LA_PROJECT_URL'      → url: 'https://abcdxyz.supabase.co'
+    key: 'PEGAR_AQUI_LA_ANON_PUBLIC_KEY'  → key: 'la clave copiada'
+- Esa clave es pública a propósito: lo que protege los datos son los
+  permisos que creó el paso 3. NUNCA pegues la clave "service_role" (secreta).
+
+------------------------------------------------------------------
+PASO 6 · Subir a GitHub
+------------------------------------------------------------------
+Con GitHub Desktop subí: index.html, sw.js y manifest.webmanifest.
+(La carpeta "supabase" no hace falta subirla.)
+
+------------------------------------------------------------------
+PASO 7 · Primer ingreso y pasar los datos a la nube
+------------------------------------------------------------------
+IMPORTANTE: hacelo en la computadora donde la encargada ya tiene
+los datos cargados, así se suben esos datos.
+1. Abrí el link del sistema → "Crear mi cuenta" con tu correo.
+2. Confirmá el correo (si está activada la confirmación) e ingresá.
+3. Aparece: "La base en la nube está vacía. ¿Subir los datos de este
+   equipo?" → Aceptar. Esperá a que arriba diga "☁️ Al día".
+Si los datos están en otra computadora: ahí hacé Configuración →
+Exportar copia de seguridad, y después, ya conectado como
+administrador, Configuración → Importar copia de seguridad.
+
+------------------------------------------------------------------
+PASO 8 · Dar acceso a otras personas
+------------------------------------------------------------------
+Menú Usuarios → cargá el correo, el nombre y el permiso → Autorizar.
+La persona abre el link, toca "Crear mi cuenta" con ESE correo y entra.
+  · Administrador: todo.
+  · Solo lectura: ve todo, no modifica (jefatura).
+  · Jefe de guardia: por ahora solo ve su guardia (la carga llega en la
+    próxima etapa; los permisos ya están preparados en la base).
+
+------------------------------------------------------------------
+CÓMO FUNCIONA SIN INTERNET
+------------------------------------------------------------------
+Cada equipo guarda una copia de los datos. Sin conexión se sigue
+trabajando normalmente; arriba dice "📴 Sin conexión · N sin enviar".
+Al volver internet se envía todo solo. Los cambios de otros equipos
+llegan solos (en segundos) mientras haya conexión.
+Si dos personas cambian EL MISMO dato a la vez, queda el último
+que llegó a la nube.
+
+HISTORIAL: en Supabase → Table Editor → historial se ve quién cambió
+cada dato y cuándo.

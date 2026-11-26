@@ -1,8 +1,8 @@
-/* Service worker – Gestión de Personal ETAC (JMM Gestiones y Tecnologías)
+/* Service worker – Gestión de Personal ETAC (JMM Gestiones & Tecnología)
    Guarda la app en el dispositivo para que abra sin internet.
    Los archivos propios se buscan primero en internet (para recibir las
    actualizaciones de GitHub) y, si no hay conexión, se usan los guardados. */
-const VERSION = 'etac-personal-v3.1';
+const VERSION = 'etac-personal-v4.0';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './logo-etac.jpg', './logo-jmm.png',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon.png'];
 self.addEventListener('install', e => {

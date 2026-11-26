@@ -3,9 +3,9 @@
   ============================================================
   Sistema de Gestión de Personal – ETAC
   (Equipo Técnico de Acción ante Catástrofes)
-  Versión 3.1 – Noviembre 2026
+  Versión 4.0 – Noviembre 2026
 
-  Autor: Maldonado Jorge Matias – JMM Gestiones y Tecnologías
+  Autor: Maldonado Jorge Matias – JMM Gestiones & Tecnología
   Contacto: WhatsApp 3541 633175 · jorgematiasmaldonado@gmail.com
 
   Aplicación de un solo archivo. Funciona sin internet y guarda
@@ -178,6 +178,19 @@ footer.jmm a{color:var(--celeste);text-decoration:none;font-weight:600}
 .acerca{text-align:center}
 .acerca img{max-width:280px;max-height:150px;margin:10px;border-radius:10px}
 .prev-ok td{background:var(--verde-bg)!important} .prev-a td{background:var(--amar-bg)!important} .prev-r td{background:var(--rojo-bg)!important} .prev-d td{opacity:.55}
+/* Nube: estado, ingreso y solo lectura */
+.tema.nube.ok{background:#0f3d2a;border-color:#1f7a4f}.tema.nube.run{background:#3d3410;border-color:#8a7420}.tema.nube.off{background:#333;border-color:#555}.tema.nube.err{background:#5a1416;border-color:#a3282c}
+body.con-login>header,body.con-login>nav,body.con-login>main,body.con-login>#banner{display:none}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 70% 10%,rgba(34,211,238,.18),transparent 45%),linear-gradient(160deg,#0B1426,#12366B)}
+.login-card{background:var(--card);color:var(--texto);border-radius:18px;padding:26px 24px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.login-card h1{margin:10px 0 4px;font-size:24px}
+.login-logos{background:#000;border-radius:12px;padding:10px;text-align:center}.login-logos img{height:54px}
+.login-pie{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:16px;font-size:12px;color:var(--sub)}.login-pie img{height:20px;background:#0B1426;border-radius:4px;padding:2px}
+body.solo-lectura .btn.p:not([onclick*="generarPDF"]):not([onclick*="sincronizar"]):not([onclick*="_conf"]):not([onclick*="cerrarModal"]),
+body.solo-lectura [onclick*="abrirImport"],body.solo-lectura [onclick*="editar"],body.solo-lectura [onclick*="borrar"],body.solo-lectura [onclick*="anular"],
+body.solo-lectura [onclick*="todosPresentes"],body.solo-lectura .grp[data-k$="-form"],body.solo-lectura [onclick*="borrarEjemplos"],body.solo-lectura [onclick*="borrarTodo"],
+body.solo-lectura [onclick*="importarBackup"],body.solo-lectura [onclick*="$('#fbk')"]{display:none!important}
+body.solo-lectura #plan .cel{pointer-events:none}
 /* ===== Hoja de informe (siempre fondo blanco, como el papel) ===== */
 .prev-wrap{background:#525659;border-radius:10px;padding:24px 10px;overflow:auto}
 [data-theme="dark"] .prev-wrap{background:#05070a}
@@ -272,7 +285,8 @@ table.ht{border-collapse:collapse;width:100%;font-size:11.5px}
 <header class="top">
   <img src="logo-etac.jpg" alt="ETAC" id="logoEtac" onerror="logoFallback(this,'ETAC')">
   <div class="tit">Gestión de Personal<small id="nombreInst">ETAC – Equipo Técnico de Acción ante Catástrofes</small></div>
-  <button class="tema" id="btnInstalar" onclick="instalarApp()" style="display:none;margin-left:auto;background:#1F5FAD;border-color:#3A7BD5" title="Instalar el sistema como aplicación">📲<span class="tt"> Instalar app</span></button>
+  <button class="tema nube" id="btnNube" onclick="panelNube()" style="display:none;margin-left:auto">☁️</button>
+  <button class="tema" id="btnInstalar" onclick="instalarApp()" style="display:none;background:#1F5FAD;border-color:#3A7BD5" title="Instalar el sistema como aplicación">📲<span class="tt"> Instalar app</span></button>
   <button class="tema" id="btnTema" onclick="cambiarTema()" title="Cambiar entre tema claro y oscuro">🌙 Tema oscuro</button>
 </header>
 <nav class="menu" id="menu"></nav>
@@ -281,7 +295,7 @@ table.ht{border-collapse:collapse;width:100%;font-size:11.5px}
 
 <footer class="jmm">
   <img src="logo-jmm.png" alt="JMM" onerror="logoFallback(this,'JMM')">
-  <span>Desarrollado por <b style="color:#fff">JMM Gestiones y Tecnologías</b> · Jorge Maldonado</span>
+  <span>Desarrollado por <b style="color:#fff">JMM Gestiones &amp; Tecnología</b> · Jorge Maldonado</span>
   <span class="opt">· <a href="https://wa.me/543541633175" target="_blank" rel="noopener">WhatsApp 3541 633175</a></span>
   <span class="opt">· <a href="mailto:jorgematiasmaldonado@gmail.com">jorgematiasmaldonado@gmail.com</a></span>
 </footer>
@@ -356,7 +370,18 @@ const Store = {
 };
 let DB = null;
 let saveTimer = null;
-function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(() => Store.set('data', JSON.parse(JSON.stringify(DB))).catch(e => toast('Error al guardar: '+e.message,'e')), 150); }
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    if (typeof SES !== 'undefined' && SES && soloLectura()){   // usuario sin permiso de carga: se descarta el cambio
+      DB = migrar((await Store.get(claveDatos())) || baseVacia()); render();
+      return toast('Tu usuario es de solo lectura: el cambio no se guardó.', 'e');
+    }
+    try{ await Store.set(typeof claveDatos==='function' ? claveDatos() : 'data', JSON.parse(JSON.stringify(DB))); }
+    catch(e){ return toast('Error al guardar: '+e.message,'e'); }
+    if (typeof SES !== 'undefined' && SES){ detectarCambios(); await guardarSync(); estadoSync(); programarSync(); }
+  }, 150);
+}
 
 /* =====================================================
    3. DATOS INICIALES
@@ -493,12 +518,13 @@ function render(){
   $('#nombreInst').textContent = DB.config.institucion;
   bannerBackup();
   const fn = { inicio:vInicio, personal:vPersonal, asistencia:vAsistencia, horas:vHoras, francos:vFrancos, licencias:vLicencias,
-    capacitaciones:vCapacitaciones, carpetas:vCarpetas, informes:vInformes, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
+    capacitaciones:vCapacitaciones, carpetas:vCarpetas, informes:vInformes, usuarios:vUsuarios, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
   $('#main').innerHTML = fn();
   if (vista==='asistencia') initGrilla();
   if (vista==='licencias' && UI.licTab==='importar') initDropzone();
 }
 function bannerBackup(){
+  if (typeof SES !== 'undefined' && SES){ $('#banner').innerHTML = ''; return; }   // con la nube, los datos ya tienen respaldo
   const u = DB.config.ultimoBackup;
   const dias = u ? diffD(u.slice(0,10), hoy()) : null;
   $('#banner').innerHTML = (u==null || dias>7)
@@ -522,7 +548,7 @@ function confirmar(msg, conTexto=false, etiqueta='Justificación'){
 const optPersonas = (sel='', todas=false) => (todas?DB.personal.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre)):activos()).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${h(p.nombre)} (Guardia ${p.guardia})</option>`).join('');
 const optG = (sel, vacio) => (vacio?`<option value="">${vacio}</option>`:'') + GUARDIAS.map(g=>`<option ${g===sel?'selected':''} value="${g}">Guardia ${g}</option>`).join('');
 const printHead = t => `<div class="ph"><img src="logo-etac.jpg" onerror="this.remove()"><div><b>${h(DB.config.institucion)}</b><br>${h(t)}</div><div style="margin-left:auto;font-size:11px">Impreso: ${fmt(hoy())}</div></div>`;
-const printFoot = () => `<div class="pf">Sistema desarrollado por JMM Gestiones y Tecnologías</div>`;
+const printFoot = () => `<div class="pf">Sistema desarrollado por JMM Gestiones &amp; Tecnología</div>`;
 const val = id => document.getElementById(id)?.value ?? '';
 function imprimir(){ window.print(); }
 
@@ -1905,7 +1931,7 @@ function informeHTML(c){
     <div class="h-fecha">Emitido el ${fmt(hoy())}<br>${new Date().toTimeString().slice(0,5)} h</div></div>
   ${cuerpo}
   <div class="h-firmas"><div>Responsable administrativo</div><div>Jefatura de Base</div></div>
-  <div class="h-pie">Informe generado con el Sistema de Gestión de Personal · Desarrollado por JMM Gestiones y Tecnologías</div>`;
+  <div class="h-pie">Informe generado con el Sistema de Gestión de Personal · Desarrollado por JMM Gestiones &amp; Tecnología</div>`;
 }
 
 /* ---------- Vista "Informes" ---------- */
@@ -1987,7 +2013,7 @@ function vConfig(){
   const c = DB.config;
   return `<h1>Configuración</h1>
   <div class="card"><h2 style="margin-top:0">Copias de seguridad</h2>
-    <p>Los datos se guardan solo en este navegador y en esta computadora. Hacé una copia seguido y guardala en un pendrive o en Drive. ${c.ultimoBackup?`Última copia: <b>${new Date(c.ultimoBackup).toLocaleString('es-AR')}</b>.`:'<b>Todavía no se hizo ninguna copia.</b>'}</p>
+    <p>${typeof SES!=='undefined'&&SES ? 'Los datos están en la nube y también en este equipo. Igual podés descargar una copia completa cuando quieras.' : 'Los datos se guardan solo en este navegador y en esta computadora. Hacé una copia seguido y guardala en un pendrive o en Drive.'} ${c.ultimoBackup?`Última copia: <b>${new Date(c.ultimoBackup).toLocaleString('es-AR')}</b>.`:'<b>Todavía no se hizo ninguna copia.</b>'}</p>
     <div class="row"><button class="btn p" onclick="exportarBackup()">Exportar copia de seguridad</button>
     <button class="btn" onclick="$('#fbk').click()">Importar copia de seguridad</button><input type="file" id="fbk" accept=".json" style="display:none" onchange="importarBackup(this.files[0])">
     <button class="btn" onclick="borrarEjemplos()">Borrar datos de ejemplo</button>
@@ -2049,8 +2075,8 @@ function migrar(d){ const b = datosIniciales(); for (const k of Object.keys(b)) 
    ===================================================== */
 function vAcerca(){
   return `<div class="card acerca"><img src="logo-etac.jpg" alt="ETAC" onerror="logoFallback(this,'ETAC')"><img src="logo-jmm.png" alt="JMM" onerror="logoFallback(this,'JMM')">
-  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 3.1</b> – Noviembre 2026</p>
-  <p>Autor: <b>Maldonado Jorge Matias – JMM Gestiones y Tecnologías</b></p>
+  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 4.0</b> – Noviembre 2026</p>
+  <p>Autor: <b>Maldonado Jorge Matias – JMM Gestiones &amp; Tecnología</b></p>
   <p><a class="btn p" href="https://wa.me/543541633175" target="_blank" rel="noopener">WhatsApp 3541 633175</a> <a class="btn" href="mailto:jorgematiasmaldonado@gmail.com">jorgematiasmaldonado@gmail.com</a></p>
   <p class="muted">Los datos se guardan únicamente en este navegador. Hacé copias de seguridad desde Configuración.</p></div>`;
 }
@@ -2563,10 +2589,334 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 }
 
 /* =====================================================
+   22. NUBE (Supabase): INGRESO, USUARIOS Y SINCRONIZACIÓN
+   Los datos se siguen guardando en el equipo (funciona sin
+   internet). Cada cambio queda en una cola y se envía a la
+   nube cuando hay conexión; los cambios de otros equipos se
+   bajan solos.
+   ===================================================== */
+// >>> Completar con los datos de tu proyecto (Supabase → Project Settings → API) <<<
+const NUBE = window.NUBE_CONFIG || {
+  url: 'PEGAR_AQUI_LA_PROJECT_URL',        // ej.: https://abcdxyz.supabase.co
+  key: 'PEGAR_AQUI_LA_ANON_PUBLIC_KEY'     // la clave "anon public" (es pública; la seguridad la dan los permisos de la base)
+};
+const LIB_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
+const nubeConfigurada = () => /^https:\/\/.+/.test(NUBE.url) && NUBE.key && NUBE.key.length > 30 && !/PEGAR_AQUI/.test(NUBE.url + NUBE.key);
+let SB = null, SES = null;   // SES = {uid, email, perfil}
+const SYNC = { hashes:{}, outbox:{}, lastPull:null, estado:'local', error:'', enviando:false, trayendo:false };
+const claveDatos = () => SES ? 'data_' + SES.uid : 'data';
+const claveSync  = () => 'sync_' + SES.uid;
+const ROLES_USU = { admin:'Administrador', lectura:'Solo lectura', guardia:'Jefe de guardia' };
+const esAdmin = () => !SES || SES.perfil?.rol === 'admin';
+const soloLectura = () => !!SES && SES.perfil?.rol !== 'admin';
+
+/* ---------- Cada dato del sistema se convierte en una fila ---------- */
+const COLS = ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones'];
+function guardiaDeReg(col, o){
+  if (col==='personal') return o.guardia || null;
+  if (col==='novedades') return o.guardia || null;
+  if (col==='capacitaciones' || col==='importaciones') return null;
+  const p = o.personaId && persona(o.personaId); return p ? p.guardia : null;
+}
+function aplanar(db){
+  const out = {};
+  for (const col of COLS) (db[col]||[]).forEach(o => { out[col+':'+o.id] = {coleccion:col, data:o, guardia:guardiaDeReg(col,o), persona_id: col==='personal' ? o.id : (o.personaId||null)}; });
+  for (const [k,v] of Object.entries(db.asistencia||{})){ const pid = k.split('|')[0]; out['asistencia:'+k] = {coleccion:'asistencia', data:{k, ...v}, guardia: persona(pid)?.guardia || null, persona_id: pid}; }
+  const {ultimoBackup, ...cfg} = db.config; out['config'] = {coleccion:'config', data:cfg, guardia:null, persona_id:null};
+  return out;
+}
+function hashTxt(s){ let h = 2166136261; for (let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h>>>0).toString(36) + s.length.toString(36); }
+const hashReg = r => hashTxt(JSON.stringify(r.data) + '|' + (r.guardia||''));
+function aplicarReg(r){
+  if (r.id === 'config'){ if (!r.borrado){ const ub = DB.config.ultimoBackup; DB.config = {...DB.config, ...r.data, ultimoBackup: ub}; } return; }
+  const i0 = r.id.indexOf(':'); const col = r.id.slice(0,i0), key = r.id.slice(i0+1);
+  if (col === 'asistencia'){ if (r.borrado) delete DB.asistencia[key]; else { const {k, ...v} = r.data; DB.asistencia[key] = v; } return; }
+  const arr = DB[col]; if (!Array.isArray(arr)) return;
+  const i = arr.findIndex(x => x.id === key);
+  if (r.borrado){ if (i >= 0) arr.splice(i,1); }
+  else if (i >= 0) arr[i] = r.data; else arr.push(r.data);
+}
+function baseVacia(){ const d = datosIniciales(); ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones'].forEach(k=>d[k]=[]); d.asistencia = {}; return d; }
+
+/* ---------- Detectar cambios locales y ponerlos en la cola ---------- */
+function detectarCambios(){
+  if (!SES) return 0;
+  const cur = aplanar(DB); let n = 0;
+  for (const [id, r] of Object.entries(cur)){ const h = hashReg(r); if (SYNC.hashes[id] !== h){ SYNC.outbox[id] = {op:'up', h, ...r}; n++; } else if (SYNC.outbox[id] && SYNC.outbox[id].op==='del') { delete SYNC.outbox[id]; } }
+  for (const id of Object.keys(SYNC.hashes)) if (!cur[id] && !(SYNC.outbox[id]?.op==='del')){ SYNC.outbox[id] = {op:'del', coleccion: id==='config'?'config':id.slice(0,id.indexOf(':'))}; n++; }
+  return n;
+}
+async function guardarSync(){ if (SES) await Store.set(claveSync(), {hashes:SYNC.hashes, outbox:SYNC.outbox, lastPull:SYNC.lastPull}); }
+const pendientes = () => Object.keys(SYNC.outbox).length;
+
+/* ---------- Enviar la cola a la nube ---------- */
+async function enviar(){
+  if (!SB || !SES || SYNC.enviando || !navigator.onLine || soloLectura()) return;
+  const ids = Object.keys(SYNC.outbox); if (!ids.length){ estadoSync(); return; }
+  SYNC.enviando = true; estadoSync();
+  try{
+    for (let i=0; i<ids.length; i+=400){
+      const lote = ids.slice(i, i+400).filter(id => SYNC.outbox[id]);
+      const filas = lote.map(id => { const o = SYNC.outbox[id]; return o.op==='del'
+        ? {base_id:SES.perfil.base_id, id, coleccion:o.coleccion, guardia:null, persona_id:null, data:{}, borrado:true}
+        : {base_id:SES.perfil.base_id, id, coleccion:o.coleccion, guardia:o.guardia, persona_id:o.persona_id, data:o.data, borrado:false}; });
+      const {error} = await SB.from('registros').upsert(filas, {onConflict:'base_id,id'});
+      if (error) throw error;
+      lote.forEach(id => { const o = SYNC.outbox[id]; if (!o) return; if (o.op==='del') delete SYNC.hashes[id]; else SYNC.hashes[id] = o.h; delete SYNC.outbox[id]; });
+      await guardarSync(); estadoSync();
+    }
+    SYNC.error = '';
+  }catch(e){ SYNC.error = mensajeError(e); console.warn('Sync enviar', e); }
+  SYNC.enviando = false; estadoSync();
+}
+/* ---------- Traer los cambios de otros equipos ---------- */
+async function traer(){
+  if (!SB || !SES || SYNC.trayendo || !navigator.onLine) return 0;
+  SYNC.trayendo = true; estadoSync(); let n = 0, max = SYNC.lastPull, locales = null;
+  try{
+    const desde = SYNC.lastPull ? new Date(new Date(SYNC.lastPull).getTime() - 2000).toISOString() : null;
+    for (let off = 0; ; off += 1000){
+      let q = SB.from('registros').select('id,coleccion,guardia,data,borrado,updated_at').eq('base_id', SES.perfil.base_id);
+      if (desde) q = q.gt('updated_at', desde);
+      const {data, error} = await q.order('updated_at', {ascending:true}).range(off, off+999);
+      if (error) throw error;
+      for (const r of data){
+        if (!max || r.updated_at > max) max = r.updated_at;
+        if (SYNC.outbox[r.id]) continue;                 // hay un cambio local sin enviar: gana el local
+        const h = r.borrado ? null : hashReg(r);
+        if (r.borrado ? !(r.id in SYNC.hashes) && !(locales ||= aplanar(DB))[r.id] : SYNC.hashes[r.id] === h) continue;
+        aplicarReg(r); n++;
+        if (r.borrado) delete SYNC.hashes[r.id]; else SYNC.hashes[r.id] = h;
+      }
+      if (data.length < 1000) break;
+    }
+    SYNC.lastPull = max; SYNC.error = '';
+    if (n){ await Store.set(claveDatos(), JSON.parse(JSON.stringify(DB))); renderSeguro(n); }
+    await guardarSync();
+  }catch(e){ SYNC.error = mensajeError(e); console.warn('Sync traer', e); }
+  SYNC.trayendo = false; estadoSync(); return n;
+}
+function mensajeError(e){ const m = (e && (e.message || e.error_description || e.msg)) || String(e); if (/row-level security|permission/i.test(m)) return 'Tu usuario no tiene permiso para guardar ese cambio.'; if (/fetch|network|Failed/i.test(m)) return 'Sin conexión con la nube.'; return m; }
+let pendienteRender = false;
+function renderSeguro(n){
+  const escribiendo = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.closest('.fbar');
+  if ($('#modalRoot').innerHTML || escribiendo){ pendienteRender = true; toast(`Llegaron ${n} cambio(s) desde otro equipo.`, '', ['Ver ahora', () => { pendienteRender = false; render(); }]); }
+  else render();
+}
+let syncTimer = null;
+function programarSync(){ clearTimeout(syncTimer); syncTimer = setTimeout(async () => { await enviar(); }, 1200); }
+async function sincronizarAhora(){ detectarCambios(); await guardarSync(); await enviar(); await traer(); toast(pendientes() ? `Quedan ${pendientes()} cambio(s) sin enviar.` : 'Todo sincronizado.', pendientes() ? '' : 'ok'); }
+
+/* ---------- Estado en el encabezado ---------- */
+function estadoSync(){
+  const b = $('#btnNube'); if (!b) return;
+  if (!SES){ b.style.display = 'none'; return; }
+  b.style.display = '';
+  const n = pendientes(); let ic = '☁️', tx = 'Al día', cls = 'ok';
+  if (!navigator.onLine){ ic = '📴'; tx = n ? `Sin conexión · ${n} sin enviar` : 'Sin conexión'; cls = 'off'; }
+  else if (SYNC.error){ ic = '⚠️'; tx = 'Error al sincronizar'; cls = 'err'; }
+  else if (SYNC.enviando || SYNC.trayendo){ ic = '🔄'; tx = 'Sincronizando…'; cls = 'run'; }
+  else if (n){ ic = '⏳'; tx = `${n} sin enviar`; cls = 'run'; }
+  b.className = 'tema nube ' + cls; b.innerHTML = `${ic}<span class="tt"> ${tx}</span>`; b.title = SYNC.error || tx;
+}
+function panelNube(){
+  const p = SES.perfil;
+  modal(`<h2>☁️ Cuenta y sincronización</h2>
+    <table class="tbl" style="margin-bottom:12px"><tr><td><b>Usuario</b></td><td>${h(p.nombre||'')} · ${h(SES.email)}</td></tr><tr><td><b>Permiso</b></td><td>${ROLES_USU[p.rol]}${p.guardia?' – Guardia '+p.guardia:''}</td></tr>
+    <tr><td><b>Conexión</b></td><td>${navigator.onLine?'Con internet':'Sin internet (los cambios se guardan en el equipo y se envían al volver la conexión)'}</td></tr>
+    <tr><td><b>Cambios sin enviar</b></td><td>${pendientes()}</td></tr><tr><td><b>Última actualización</b></td><td>${SYNC.lastPull?new Date(SYNC.lastPull).toLocaleString('es-AR'):'—'}</td></tr></table>
+    ${SYNC.error?`<div class="err">${h(SYNC.error)}</div>`:''}
+    ${soloLectura()?`<div class="warn">Tu usuario es de <b>${ROLES_USU[p.rol].toLowerCase()}</b>: podés ver los datos pero no modificarlos.${p.rol==='guardia'?' Los permisos para cargar datos de tu guardia llegan en la próxima actualización.':''}</div>`:''}
+    <div class="acc"><button class="btn" onclick="cerrarSesion()">Cerrar sesión</button><button class="btn" onclick="cerrarModal()">Cerrar</button><button class="btn p" onclick="cerrarModal();sincronizarAhora()">🔄 Sincronizar ahora</button></div>`);
+}
+
+/* ---------- Pantalla de ingreso ---------- */
+function pantallaLogin(msg='', tipo='err'){
+  document.body.classList.add('con-login');
+  let el = $('#login'); if (!el){ el = document.createElement('div'); el.id = 'login'; document.body.appendChild(el); }
+  el.innerHTML = `<div class="login-card">
+    <div class="login-logos"><img src="logo-etac.jpg" alt="ETAC" onerror="logoFallback(this,'ETAC')"></div>
+    <h1>Gestión de Personal</h1><p class="muted" style="margin-top:-6px">Ingresá con tu usuario</p>
+    ${msg?`<div class="${tipo==='ok'?'okbox':'err'}">${msg}</div>`:''}
+    <div class="f"><label>Correo electrónico</label><input id="lgE" type="email" autocomplete="username" value="${h(localStorage.getItem('etac_ultimo_email')||'')}"></div>
+    <div class="f"><label>Contraseña</label><input id="lgP" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')ingresar()"></div>
+    <button class="btn p" style="width:100%;padding:12px" onclick="ingresar()">Ingresar</button>
+    <div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn lnk" onclick="crearCuenta()">Crear mi cuenta</button><button class="btn lnk" onclick="olvide()">Olvidé mi contraseña</button></div>
+    <p class="muted" style="font-size:12px;margin-top:14px">Solo pueden crear cuenta los correos que el administrador haya autorizado.</p>
+    <div class="login-pie"><img src="logo-jmm.png" alt="JMM" onerror="this.remove()"> Desarrollado por JMM Gestiones &amp; Tecnología</div></div>`;
+  setTimeout(()=>{ const e = $('#lgE'); (e && e.value ? $('#lgP') : e)?.focus(); }, 50);
+}
+function cerrarLogin(){ document.body.classList.remove('con-login'); $('#login')?.remove(); }
+const credenciales = () => ({ email: val('lgE').trim().toLowerCase(), password: val('lgP') });
+async function ingresar(){
+  const c = credenciales(); if (!c.email || !c.password) return pantallaLogin('Completá correo y contraseña.');
+  if (!navigator.onLine) return pantallaLogin('Para ingresar la primera vez hace falta internet.');
+  localStorage.setItem('etac_ultimo_email', c.email);
+  const {data, error} = await SB.auth.signInWithPassword(c);
+  if (error) return pantallaLogin(/confirm/i.test(error.message) ? 'Tenés que confirmar tu correo: revisá tu bandeja de entrada (y el spam).' : 'Correo o contraseña incorrectos.');
+  await iniciarSesion(data.session);
+}
+async function crearCuenta(){
+  const c = credenciales();
+  if (!c.email) return pantallaLogin('Escribí tu correo y elegí una contraseña, y después tocá "Crear mi cuenta".');
+  if ((c.password||'').length < 8) return pantallaLogin('La contraseña tiene que tener al menos 8 caracteres.');
+  const {data, error} = await SB.auth.signUp({...c, options:{emailRedirectTo: location.href.split('#')[0]}});
+  if (error) return pantallaLogin(/registered|exists/i.test(error.message) ? 'Ese correo ya tiene cuenta: ingresá o usá "Olvidé mi contraseña".' : h(error.message));
+  if (data.session) return iniciarSesion(data.session);
+  pantallaLogin('¡Cuenta creada! Te enviamos un correo para confirmarla. Después volvé e ingresá.', 'ok');
+}
+async function olvide(){
+  const e = val('lgE').trim(); if (!e) return pantallaLogin('Escribí tu correo y tocá "Olvidé mi contraseña".');
+  const {error} = await SB.auth.resetPasswordForEmail(e, {redirectTo: location.href.split('#')[0]});
+  pantallaLogin(error ? h(error.message) : 'Te enviamos un correo para elegir una contraseña nueva.', error ? 'err' : 'ok');
+}
+function pedirClaveNueva(){
+  modal(`<h2>Elegí tu contraseña nueva</h2><div class="f"><label>Contraseña nueva (mínimo 8 caracteres)</label><input id="npw" type="password"></div>
+  <div class="acc"><button class="btn p" onclick="guardarClaveNueva()">Guardar</button></div>`);
+}
+async function guardarClaveNueva(){ const p = val('npw'); if (p.length < 8) return alert('Mínimo 8 caracteres'); const {error} = await SB.auth.updateUser({password:p}); if (error) return alert(error.message); cerrarModal(); toast('Contraseña actualizada','ok'); }
+async function cerrarSesion(){
+  if (pendientes() && !(await confirmar(`Hay ${pendientes()} cambio(s) que todavía no se enviaron a la nube. Si cerrás sesión quedan guardados en este equipo y se envían cuando vuelvas a ingresar. ¿Cerrar sesión igual?`))) return;
+  cerrarModal(); try{ await SB.auth.signOut(); }catch(e){}
+  SES = null; localStorage.removeItem('etac_sesion'); location.reload();
+}
+
+/* ---------- Perfil y arranque de la sesión ---------- */
+async function cargarPerfil(uid, email){
+  const cache = (() => { try{ return JSON.parse(localStorage.getItem('etac_perfil_'+uid)||'null'); }catch(e){ return null; } })();
+  if (!navigator.onLine) return cache;
+  try{
+    let {data, error} = await SB.from('perfiles').select('*').eq('user_id', uid).maybeSingle();
+    if (error) throw error;
+    if (!data){ const r = await SB.rpc('reclamar_invitacion'); if (r.error) throw r.error; data = r.data && r.data.user_id ? r.data : null; }
+    if (data) localStorage.setItem('etac_perfil_'+uid, JSON.stringify(data)); else localStorage.removeItem('etac_perfil_'+uid);
+    return data;
+  }catch(e){ console.warn(e); return cache; }
+}
+async function iniciarSesion(session){
+  const uid = session.user.id, email = session.user.email;
+  const perfil = await cargarPerfil(uid, email);
+  if (!perfil) return pantallaLogin(`La cuenta <b>${h(email)}</b> todavía no tiene acceso al sistema. Pedile al administrador que autorice tu correo y volvé a ingresar.`);
+  if (!perfil.activo) return pantallaLogin('Tu usuario está desactivado. Consultá con el administrador.');
+  SES = {uid, email, perfil};
+  localStorage.setItem('etac_sesion', JSON.stringify({uid, email}));
+  const sd = await Store.get(claveSync()); Object.assign(SYNC, {hashes:{}, outbox:{}, lastPull:null}, sd||{});
+  const d = await Store.get(claveDatos());
+  DB = d ? migrar(d) : baseVacia();
+  cerrarLogin(); aplicarRol();
+  menu(); render(); estadoSync();
+  if (!d && navigator.onLine){ toast('Descargando los datos de la nube…'); const n = await traer(); if (!n) await baseNuevaVacia(); else { await Store.set(claveDatos(), JSON.parse(JSON.stringify(DB))); render(); } }
+  else { detectarCambios(); await guardarSync(); enviar().then(traer); }
+  iniciarTiempoReal();
+}
+async function baseNuevaVacia(){
+  if (!esAdmin()) return toast('La base en la nube todavía no tiene datos.');
+  const local = await Store.get('data');
+  const ok = await confirmar(local
+    ? `La base en la nube está vacía. ¿Subir los datos que ya están cargados en este equipo (${local.personal?.length||0} personas)?`
+    : 'La base en la nube está vacía. ¿Empezar con el listado inicial de personal de las guardias A, B y C?');
+  if (!ok) return;
+  DB = local ? migrar(local) : datosIniciales();
+  await Store.set(claveDatos(), JSON.parse(JSON.stringify(DB)));
+  render(); detectarCambios(); await guardarSync(); toast(`Subiendo ${pendientes()} registros a la nube…`); await enviar(); estadoSync();
+  if (!pendientes()) toast('¡Listo! Los datos ya están en la nube.', 'ok');
+}
+function aplicarRol(){
+  document.body.classList.toggle('solo-lectura', soloLectura());
+  const p = SES?.perfil;
+  if (p && p.rol === 'guardia' && p.guardia){ F.g = p.guardia; }
+  if (esAdmin() && !VISTAS.some(v=>v[0]==='usuarios')) VISTAS.splice(VISTAS.length-1, 0, ['usuarios','Usuarios']);
+}
+let canal = null, pullTimer = null;
+function iniciarTiempoReal(){
+  if (!SB || !SES) return;
+  try{
+    canal = SB.channel('registros-' + SES.perfil.base_id)
+      .on('postgres_changes', {event:'*', schema:'public', table:'registros', filter:'base_id=eq.' + SES.perfil.base_id}, () => { clearTimeout(pullTimer); pullTimer = setTimeout(traer, 800); })
+      .subscribe();
+  }catch(e){ console.warn('Tiempo real', e); }
+  setInterval(() => { if (navigator.onLine){ enviar(); traer(); } }, 60000);
+}
+window.addEventListener('online', () => { estadoSync(); if (SES){ enviar().then(traer); } });
+window.addEventListener('offline', estadoSync);
+
+/* ---------- Usuarios (solo administrador) ---------- */
+let USU = {perfiles:[], invitaciones:[], cargando:false, error:''};
+async function cargarUsuarios(){
+  if (!navigator.onLine){ USU.error = 'Para administrar usuarios hace falta internet.'; return; }
+  USU.cargando = true;
+  const [p, i] = await Promise.all([SB.from('perfiles').select('*').eq('base_id', SES.perfil.base_id).order('nombre'), SB.from('invitaciones').select('*').eq('base_id', SES.perfil.base_id).eq('usada', false).order('creada')]);
+  USU.error = p.error?.message || i.error?.message || ''; USU.perfiles = p.data||[]; USU.invitaciones = i.data||[]; USU.cargando = false;
+}
+function vUsuarios(){
+  if (!SES || !esAdmin()) return '<p>Solo el administrador puede ver esta sección.</p>';
+  if (!USU.cargado){ USU.cargado = true; cargarUsuarios().then(render); }
+  const optR = sel => Object.entries(ROLES_USU).map(([k,t])=>`<option value="${k}" ${k===sel?'selected':''}>${t}</option>`).join('');
+  const optGu = sel => `<option value="">—</option>` + GUARDIAS.map(g=>`<option ${g===sel?'selected':''}>${g}</option>`).join('');
+  return `<h1>Usuarios</h1>
+  ${USU.error?`<div class="err">${h(USU.error)}</div>`:''}
+  <div class="card"><h3 style="margin-top:0">Autorizar a una persona</h3>
+    <p class="muted">Cargá su correo y el permiso. Después, la persona abre el sistema, toca <b>Crear mi cuenta</b> con ese correo y ya puede ingresar.</p>
+    <div class="grid g4"><div class="f"><label>Correo *</label><input id="uE" type="email"></div><div class="f"><label>Nombre</label><input id="uN"></div>
+    <div class="f"><label>Permiso</label><select id="uR" onchange="$('#uGwrap').style.display=this.value==='guardia'?'':'none'">${optR('lectura')}</select></div>
+    <div class="f" id="uGwrap" style="display:none"><label>Guardia</label><select id="uG">${optGu('')}</select></div></div>
+    <button class="btn p" onclick="invitar()">Autorizar</button></div>
+  <table class="tbl" style="margin-bottom:14px"><tr><th>Permiso</th><th>Qué puede hacer</th></tr>
+    <tr><td><b>Administrador</b></td><td>Ve, carga, modifica y borra todo. Administra los usuarios.</td></tr>
+    <tr><td><b>Solo lectura</b></td><td>Ve todos los datos e informes, sin modificar nada (ideal para jefatura).</td></tr>
+    <tr><td><b>Jefe de guardia</b></td><td>Ve solo su guardia. <i>En esta versión solo puede ver; la carga de datos de su guardia llega en la próxima actualización.</i></td></tr></table>
+  ${grupo('usu-act', 'Usuarios con acceso', USU.perfiles.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Correo</th><th>Permiso</th><th>Guardia</th><th>Estado</th><th></th></tr></thead><tbody>
+    ${USU.perfiles.map(p=>`<tr><td>${h(p.nombre||'')}</td><td>${h(p.email)}</td><td><select onchange="cambiarPerfil('${p.user_id}',{rol:this.value})" ${p.user_id===SES.uid?'disabled':''}>${optR(p.rol)}</select></td>
+    <td><select onchange="cambiarPerfil('${p.user_id}',{guardia:this.value||null})" ${p.user_id===SES.uid?'disabled':''}>${optGu(p.guardia)}</select></td>
+    <td>${p.activo?'<span class="tag v">Activo</span>':'<span class="tag">Desactivado</span>'}</td>
+    <td>${p.user_id===SES.uid?'<span class="muted">Vos</span>':`<button class="btn s" onclick="cambiarPerfil('${p.user_id}',{activo:${!p.activo}})">${p.activo?'Desactivar':'Activar'}</button>`}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">${USU.cargando?'Cargando…':'—'}</td></tr>`}</tbody></table></div>`)}
+  ${grupo('usu-inv', 'Autorizados que todavía no crearon su cuenta', USU.invitaciones.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Correo</th><th>Nombre</th><th>Permiso</th><th></th></tr></thead><tbody>
+    ${USU.invitaciones.map(i=>`<tr><td>${h(i.email)}</td><td>${h(i.nombre||'')}</td><td>${ROLES_USU[i.rol]}${i.guardia?' – Guardia '+i.guardia:''}</td><td><button class="btn s" onclick="quitarInvitacion('${h(i.email)}')">Quitar</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nadie pendiente.</td></tr>'}</tbody></table></div>`)}
+  <p class="muted">Desde Supabase podés ver el historial completo de cambios (tabla <b>historial</b>): quién cambió cada dato y cuándo.</p>`;
+}
+async function invitar(){
+  const email = val('uE').trim().toLowerCase(), rol = val('uR'), guardia = rol==='guardia' ? val('uG') : null;
+  if (!/^\S+@\S+\.\S+$/.test(email)) return alert('Escribí un correo válido');
+  if (rol==='guardia' && !guardia) return alert('Elegí la guardia');
+  const {error} = await SB.from('invitaciones').upsert({email, nombre:val('uN').trim()||null, base_id:SES.perfil.base_id, rol, guardia, usada:false});
+  if (error) return toast(error.message, 'e');
+  toast(`${email} autorizado. Ya puede crear su cuenta.`, 'ok'); await cargarUsuarios(); render();
+}
+async function quitarInvitacion(email){ const {error} = await SB.from('invitaciones').delete().eq('email', email); if (error) return toast(error.message,'e'); await cargarUsuarios(); render(); }
+async function cambiarPerfil(uid, cambios){ const {error} = await SB.from('perfiles').update(cambios).eq('user_id', uid); if (error) return toast(error.message,'e'); toast('Usuario actualizado','ok'); await cargarUsuarios(); render(); }
+
+/* ---------- Arranque con nube ---------- */
+async function iniciarNube(){
+  try{ await cargarLib(LIB_SUPABASE); }
+  catch(e){
+    const s = JSON.parse(localStorage.getItem('etac_sesion')||'null');
+    const perfil = s && JSON.parse(localStorage.getItem('etac_perfil_'+s.uid)||'null');
+    if (s && perfil){ // sin internet: se trabaja con lo guardado en el equipo
+      SES = {uid:s.uid, email:s.email, perfil};
+      const sd = await Store.get(claveSync()); Object.assign(SYNC, sd||{});
+      DB = migrar((await Store.get(claveDatos())) || baseVacia()); aplicarRol(); menu(); render(); estadoSync(); return;
+    }
+    return pantallaLogin('Para ingresar la primera vez hace falta internet.');
+  }
+  SB = supabase.createClient(NUBE.url, NUBE.key, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}});
+  SB.auth.onAuthStateChange((ev, session) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(pedirClaveNueva, 300); });
+  const {data} = await SB.auth.getSession();
+  if (data.session) await iniciarSesion(data.session);
+  else {
+    const s = JSON.parse(localStorage.getItem('etac_sesion')||'null');
+    const perfil = s && JSON.parse(localStorage.getItem('etac_perfil_'+s.uid)||'null');
+    if (!navigator.onLine && s && perfil){ SES = {uid:s.uid, email:s.email, perfil}; const sd = await Store.get(claveSync()); Object.assign(SYNC, sd||{}); DB = migrar((await Store.get(claveDatos())) || baseVacia()); aplicarRol(); menu(); render(); estadoSync(); return; }
+    pantallaLogin();
+  }
+}
+
+/* =====================================================
    18. ARRANQUE
    ===================================================== */
 (async function init(){
   await Store.open();
+  botonTema(); botonInstalar();
+  if (nubeConfigurada()) return iniciarNube();
   const d = await Store.get('data');
   DB = d ? migrar(d) : datosIniciales();
   if (!d) save();

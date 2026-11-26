@@ -27,6 +27,15 @@ NOVEDADES DE LA VERSIÓN 2
   Se ve la vista previa en pantalla; "Generar PDF" abre la impresión: elegí
   "Guardar como PDF".
 
+NOVEDADES DE LA VERSIÓN 4
+- Base de datos en línea (Supabase): los mismos datos en todos los equipos.
+- Ingreso con usuario y contraseña; permisos: Administrador, Solo lectura y
+  Jefe de guardia (solo ve su guardia por ahora).
+- Sigue funcionando sin internet y sincroniza solo al volver la conexión.
+- Menú Usuarios para autorizar personas. Historial de cambios en Supabase.
+- Para activarla seguí supabase/INSTRUCCIONES.txt. Mientras no se carguen
+  las claves, el sistema funciona igual que antes (solo en el equipo).
+
 NOVEDADES DE LA VERSIÓN 3
 - Importar archivo en Personal, Asistencia, Horas extras, Francos, Carpetas médicas y
   Capacitaciones (Excel, CSV, Word .docx o PDF), con vista previa, historial y "Deshacer".
