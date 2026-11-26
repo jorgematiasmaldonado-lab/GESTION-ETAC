@@ -408,6 +408,7 @@ const CODIGOS_INICIALES = [
   {sigla:'CAP', nombre:'Capacitación / taller', color:'#ccfbf1', texto:'#115e59', tecla:'t'},
   {sigla:'RET', nombre:'Se retiró de la guardia', color:'#fde68a', texto:'#78350f', tecla:'r'},
   {sigla:'AUS', nombre:'Ausente sin aviso', color:'#fecaca', texto:'#7f1d1d', tecla:'x'},
+  {sigla:'EG', nombre:'Estado de gravidez', color:'#fce7f3', texto:'#831843', tecla:'e'},
   {sigla:'—', nombre:'No corresponde', color:'#f3f4f6', texto:'#6b7280', tecla:'-'}
 ];
 const PERSONAL_INICIAL = {
@@ -419,7 +420,7 @@ function datosIniciales(){
   const db = {
     version: 1,
     personal: [], asistencia: {}, horas: [], francos: [], licencias: [], capacitaciones: [],
-    carpetas: [], cambios: [], novedades: [], importaciones: [], talleres: [], articulos: [], otorgados: [],
+    carpetas: [], cambios: [], novedades: [], importaciones: [], talleres: [], articulos: [], otorgados: [], clasesEF: [], evalEF: [],
     config: {
       institucion: 'ETAC - Equipo Técnico de Acción ante Catástrofes',
       rotacion: { A: '2026-11-02', B: '2026-11-03', C: '2026-11-04' },
@@ -502,7 +503,7 @@ function celda(pid, f){ // código efectivo de una casilla de asistencia
   if (r && r.cod) return {...r};
   if (licenciaEn(pid,f)) return {cod:'LA', auto:true};
   const ar = articuloEn(pid,f); if (ar) return {cod:ar.art, auto:true, art:true};
-  const cp = carpetaEn(pid,f); if (cp) return {cod: claseCarpeta(cp)==='ART' ? 'ART' : 'CM', sug:true};
+  const cp = carpetaEn(pid,f); if (cp){ const k = claseCarpeta(cp); return {cod: k==='ART' ? 'ART' : k==='GRAV' ? 'EG' : 'CM', sug:true}; }
   return {cod:''};
 }
 function periodos(){ const s = new Set([...DB.licencias.map(l=>l.periodo), ...(DB.config.periodosExtra||[])]); const y = new Date().getFullYear(); s.add(`${y}-${y+1}`); s.add(`${y-1}-${y}`); return [...s].sort().reverse(); }
@@ -512,7 +513,7 @@ function periodos(){ const s = new Set([...DB.licencias.map(l=>l.periodo), ...(D
    ===================================================== */
 const VISTAS = [
   ['inicio','Inicio'],['personal','Personal'],['asistencia','Asistencia'],['horas','Horas extras'],['francos','Francos'],
-  ['licencias','Licencia anual'],['articulos','Artículos'],['capacitaciones','Capacitaciones'],['talleres','Talleres'],['carpetas','Carpetas médicas'],['informes','Informes'],
+  ['licencias','Licencia anual'],['articulos','Artículos'],['capacitaciones','Capacitaciones'],['talleres','Talleres'],['edfisica','Educación física'],['carpetas','Carpetas médicas'],['informes','Informes'],
   ['novedades','Novedades'],['config','Configuración'],['acerca','Acerca de']
 ];
 let vista = 'inicio';
@@ -524,7 +525,7 @@ function render(){
   $('#nombreInst').textContent = DB.config.institucion;
   bannerBackup();
   const fn = { inicio:vInicio, personal:vPersonal, asistencia:vAsistencia, horas:vHoras, francos:vFrancos, licencias:vLicencias,
-    capacitaciones:vCapacitaciones, talleres:vTalleres, articulos:vArticulos, carpetas:vCarpetas, informes:vInformes, usuarios:vUsuarios, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
+    capacitaciones:vCapacitaciones, talleres:vTalleres, edfisica:vEdFisica, articulos:vArticulos, carpetas:vCarpetas, informes:vInformes, usuarios:vUsuarios, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
   $('#main').innerHTML = fn();
   if (vista==='asistencia') initGrilla();
   if (vista==='licencias' && UI.licTab==='importar') initDropzone();
@@ -663,6 +664,7 @@ function vInicio(){
     <div class="stat r"><div class="n">${certP.length}</div><div class="l">Certificados médicos pendientes</div>${li(certP,c=>`<li>${h(nombreP(c.personaId))} (desde ${fmt(c.inicio)})</li>`)}</div>
     ${(()=>{ const ah = DB.articulos.filter(a=>ids.has(a.personaId) && a.inicio && !ARTS[a.art]?.trabaja && inRange(t,a.inicio,finArt(a))); return `<div class="stat a"><div class="n">${ah.length}</div><div class="l">De artículo hoy</div>${li(ah,a=>`<li>${h(nombreP(a.personaId))}: ${h(a.art)} – vuelve ${fmt(addD(finArt(a),1))}</li>`)}</div>`; })()}
     ${(()=>{ const pv = ps.flatMap(p=>{ const e = estadoFrancos(p.id); return e.vig.filter(c=>c.vence && diffD(t,c.vence)<=15).map(c=>({p,c})); }).sort((a,b)=>a.c.vence.localeCompare(b.c.vence)); return `<div class="stat a"><div class="n">${pv.length}</div><div class="l">Francos que vencen en 15 días</div>${li(pv,x=>`<li>${h(x.p.nombre)}: ${TIPOS_FR[x.c.tipo]} – ${fmt(x.c.vence)}</li>`)}</div>`; })()}
+    ${(()=>{ const gr = gravRenovar(ids); return gr.length ? `<div class="stat a"><div class="n">${gr.length}</div><div class="l">Estado de gravidez: renovación próxima</div>${li(gr,c=>`<li>${h(nombreP(c.personaId))}: hasta ${fmt(finCarpeta(c))}</li>`)}</div>` : ''; })()}
     ${(()=>{ const ac = alertasCarrera(ids), ai = artIncapacidad(ids); return ac.length||ai.length ? `<div class="stat r"><div class="n">${ac.length+ai.length}</div><div class="l">Alertas de carrera (${topeCarrera()} días) y ART</div>${li([...ac.map(x=>`${h(x.p.nombre)}: ${x.d}/${topeCarrera()} días`), ...ai.map(x=>`${h(x.p.nombre)}: ART ${x.e.incap?'– incapacidad laboral':'– cumple '+aniosART()+' años el '+fmt(x.e.limite)}`)], x=>`<li>${x}</li>`)}</div>` : ''; })()}
     ${(()=>{ const lp = lmPendientes(ids); return `<div class="stat r"><div class="n">${lp.length}</div><div class="l">Licencias médicas sin homologar (${umbralLM()} días o más)</div>${li(lp,({p,e})=>`<li>${h(p.nombre)}: ${e.dias} días – ${e.homo}</li>`)}</div>`; })()}
   </div>
@@ -737,6 +739,7 @@ async function borrarPersona(id){
   ['horas','francos','licencias','carpetas','cambios','novedades','talleres','articulos','otorgados'].forEach(k => DB[k] = DB[k].filter(x=>x.personaId!==id));
   Object.keys(DB.asistencia).forEach(k=>{ if (k.startsWith(id+'|')) delete DB.asistencia[k]; });
   DB.capacitaciones.forEach(c=>delete c.asistentes[id]);
+  DB.clasesEF.forEach(c=>{ if (c.regs) delete c.regs[id]; }); DB.evalEF.forEach(e=>{ if (e.obs) delete e.obs[id]; });
   save(); cerrarModal(); render();
 }
 function importarPersonal(){
@@ -791,6 +794,7 @@ function ficha(id){
   <div class="grid g3" style="margin-top:8px">
     <div class="stat ${diasCarrera(id)>=topeCarrera()?'r':diasCarrera(id)>=avisoCarrera()?'a':''}"><div class="n">${diasCarrera(id)} / ${topeCarrera()}</div><div class="l">Días de carpeta + licencia médica en toda la carrera${+p.diasMedPrev?` (incluye ${p.diasMedPrev} previos)`:''}</div></div>
     <div class="stat ${episodiosART(id).some(e=>e.incap)?'r':''}"><div class="n">${diasART(id)}</div><div class="l">Días de ART (no tienen límite)${episodiosART(id).some(e=>e.incap)?'<br><b>Incapacidad laboral</b>':''}</div></div>
+    ${(()=>{ const o = datEF([p], y+'-01-01', t).r[id]; return o.cl ? `<div class="stat v"><div class="n">${o.pct} %</div><div class="l">Educación física ${y}: ${o.P} de ${o.cl} clases${o.J?` · ${o.J} justificadas`:''}</div></div>` : ''; })()}
     <div class="stat c"><div class="n">${DB.talleres.filter(t=>t.personaId===id).length}</div><div class="l">Talleres dictados${talleresPorTema(id).length?'<br>'+talleresPorTema(id).map(g=>`${h(g.tema)}: ${g.ts.length}`).join(' · '):''}</div></div>
   </div>
   <h3>Asistencia ${y}</h3><div>${Object.keys(cuenta).length?Object.entries(cuenta).map(([k,v])=>`<span class="tag" style="margin:2px">${h(k)}: ${v}</span>`).join(''):'<span class="muted">Sin registros.</span>'}</div>
@@ -1529,19 +1533,20 @@ function vCarpetas(){
   const y = t.slice(0,4), m = t.slice(0,7);
   const ids = new Set(DB.personal.filter(pasa).map(p=>p.id));
   const tot = {}; DB.carpetas.filter(c=>pasaId(c.personaId)).forEach(c=>{ const o = tot[c.personaId] = tot[c.personaId] || {n:0, dm:0, dy:0}; if (c.inicio.startsWith(y)) o.n++; for (let f=c.inicio; f<=finCarpeta(c); f=addD(f,1)){ if (f.startsWith(m)) o.dm++; if (f.startsWith(y)) o.dy++; } });
-  const tagC = c => { const k = claseCarpeta(c), e = etiquetaCarpeta(c); return `<span class="tag ${k==='ART'?'a':e==='Licencia médica'?'r':k==='FAM'?'':'c'}">${e}</span>${(c.ext||[]).length?`<br><small class="muted">${c.ext.length} extensión/es</small>`:''}`; };
+  const tagC = c => { const k = claseCarpeta(c), e = etiquetaCarpeta(c); return `<span class="tag ${k==='ART'?'a':k==='GRAV'?'v':e==='Licencia médica'?'r':k==='FAM'?'':'c'}">${e}</span>${(c.ext||[]).length?`<br><small class="muted">${c.ext.length} ${k==='GRAV'?'renovación/es':'extensión/es'}</small>`:''}${c.nacimiento?`<br><small class="muted">Nacimiento ${fmt(c.nacimiento)}</small>`:''}`; };
   const tabla = arr => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Persona</th><th>Tipo</th><th>Desde</th><th>Hasta</th><th>Reincorpora</th><th class="num">Días</th><th>Certificado</th><th>Obs.</th><th class="noprint"></th></tr></thead><tbody>
-  ${arr.map(c=>{ const k = claseCarpeta(c), e = etiquetaCarpeta(c); return `<tr><td>${h(nombreP(c.personaId))}${badgeLM(c)?'<br>'+badgeLM(c):''}${k==='ART'?badgeART(c):''}</td><td>${tagC(c)}</td><td>${fmt(c.inicio)}</td><td>${fmt(finCarpeta(c))}</td><td>${fmt(addD(finCarpeta(c),1))}</td><td class="num">${c.dias}</td><td>${c.presento?'<span class="tag v">Presentado</span>':'<span class="tag r">Pendiente</span>'} ${h(c.nroCert)}</td><td>${h(c.obs)}</td><td class="noprint"><button class="btn s" onclick="editarCarpeta('${c.id}')">Editar</button>${k==='ART'||e==='Licencia médica'?` <button class="btn s" onclick="extenderCarpeta('${c.id}')">Extender</button>`:''}${k==='FAM'?` <button class="btn s" onclick="pasarAArticulo('${c.id}')">Pasar a Art. 55 C</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Sin registros.</td></tr>'}</tbody></table></div>`;
+  ${arr.map(c=>{ const k = claseCarpeta(c), e = etiquetaCarpeta(c); return `<tr><td>${h(nombreP(c.personaId))}${badgeLM(c)?'<br>'+badgeLM(c):''}${k==='ART'?badgeART(c):''}</td><td>${tagC(c)}</td><td>${fmt(c.inicio)}</td><td>${fmt(finCarpeta(c))}</td><td>${fmt(addD(finCarpeta(c),1))}</td><td class="num">${c.dias}</td><td>${c.presento?'<span class="tag v">Presentado</span>':'<span class="tag r">Pendiente</span>'} ${h(c.nroCert)}</td><td>${h(c.obs)}</td><td class="noprint"><button class="btn s" onclick="editarCarpeta('${c.id}')">Editar</button>${k==='ART'||e==='Licencia médica'?` <button class="btn s" onclick="extenderCarpeta('${c.id}')">Extender</button>`:''}${k==='GRAV'&&!c.nacimiento?` <button class="btn s" onclick="extenderCarpeta('${c.id}')">Renovar</button> <button class="btn s" onclick="registrarNacimiento('${c.id}')">Registrar nacimiento</button>`:''}${k==='FAM'?` <button class="btn s" onclick="pasarAArticulo('${c.id}')">Pasar a Art. 55 C</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Sin registros.</td></tr>'}</tbody></table></div>`;
   const totArr = Object.entries(tot).filter(([,o])=>o.dy).sort((a,b)=>b[1].dy-a[1].dy);
-  const pend = lmPendientes(ids), car = alertasCarrera(ids), inc = artIncapacidad(ids);
+  const pend = lmPendientes(ids), car = alertasCarrera(ids), inc = artIncapacidad(ids), ren = gravRenovar(ids);
   return `<h1>Carpetas médicas, licencias médicas y ART</h1>
   ${barra('carpetas', `<div><label>Año</label><input style="width:90px" value="${filtroCanio}" placeholder="Todos" onchange="filtroCanio=this.value;render()"></div>`)}
-  <div class="row noprint" style="margin-bottom:10px"><button class="btn p" onclick="editarCarpeta(null,{clase:'CM'})">+ Carpeta médica</button><button class="btn p" onclick="editarCarpeta(null,{clase:'LM'})">+ Licencia médica</button><button class="btn p" onclick="editarCarpeta(null,{clase:'ART'})">+ ART</button>${btnImport('carpetas')}
+  <div class="row noprint" style="margin-bottom:10px"><button class="btn p" onclick="editarCarpeta(null,{clase:'CM'})">+ Carpeta médica</button><button class="btn p" onclick="editarCarpeta(null,{clase:'LM'})">+ Licencia médica</button><button class="btn p" onclick="editarCarpeta(null,{clase:'ART'})">+ ART</button><button class="btn p" onclick="editarCarpeta(null,{clase:'GRAV'})">+ Estado de gravidez</button>${btnImport('carpetas')}
     <button class="btn" onclick="exportCSV('carpetas_medicas.csv',[['Persona','Guardia','Tipo','Desde','Hasta','Días','Certificado','N.º','Obs.','Días de carrera (de ${topeCarrera()})','Días de ART'],...DB.carpetas.filter(c=>pasaId(c.personaId)).map(c=>[nombreP(c.personaId),persona(c.personaId)?.guardia,etiquetaCarpeta(c),fmt(c.inicio),fmt(finCarpeta(c)),c.dias,c.presento?'Presentado':'Pendiente',c.nroCert,c.obs,diasCarrera(c.personaId),diasART(c.personaId)])])">Exportar CSV</button><button class="btn" onclick="imprimir()">Imprimir</button></div>
-  <div class="okbox noprint" style="font-size:14px"><b>Carpeta médica:</b> menos de ${umbralLM()} días, no se homologa. <b>Licencia médica:</b> desde ${umbralLM()} días de inasistencia; el efectivo debe homologarla en Córdoba y se puede extender. Entre las dos hay <b>${topeCarrera()} días corridos para toda la carrera</b>. <b>ART:</b> se cuenta aparte, sin límite; con ${aniosART()} años seguidos de la misma ART se considera incapacidad laboral.</div>
+  <div class="okbox noprint" style="font-size:14px"><b>Carpeta médica:</b> menos de ${umbralLM()} días, no se homologa. <b>Licencia médica:</b> desde ${umbralLM()} días de inasistencia; el efectivo debe homologarla en Córdoba y se puede extender. Entre las dos hay <b>${topeCarrera()} días corridos para toda la carrera</b>. <b>ART:</b> se cuenta aparte, sin límite; con ${aniosART()} años seguidos de la misma ART se considera incapacidad laboral. <b>Estado de gravidez:</b> desde el certificado de embarazo hasta el nacimiento, se renueva con cada certificado y no descuenta de los ${topeCarrera()} días.</div>
   ${pend.length ? `<div class="err"><b>⚠ Licencias médicas pendientes de homologar en Córdoba (${pend.length})</b><div style="margin-top:6px">${pend.map(({p,e})=>`<div class="lst-item"><span><b>${h(p.nombre)}</b> (Guardia ${p.guardia}) · ${fmt(e.ini)} al ${fmt(e.fin)} · ${e.dias} días · <span class="tag a">${e.homo}${e.ref.homoFecha?' '+fmt(e.ref.homoFecha):''}</span></span><button class="btn s" onclick="editarCarpeta('${e.ref.id}')">Actualizar</button></div>`).join('')}</div></div>` : ''}
   ${car.length ? `<div class="${car.some(x=>x.d>=topeCarrera())?'err':'warn'}"><b>Días de carpeta + licencia médica de la carrera</b> (tope ${topeCarrera()}, aviso desde ${avisoCarrera()})<div style="margin-top:6px">${car.map(x=>`<span class="tag ${x.d>=topeCarrera()?'r':'a'}" style="margin:2px">${h(x.p.nombre)}: ${x.d} / ${topeCarrera()}${x.d>topeCarrera()?' – SUPERADO':''}</span>`).join('')}</div></div>` : ''}
   ${inc.length ? `<div class="err"><b>ART – incapacidad laboral</b><div style="margin-top:6px">${inc.map(({p,e})=>`<div class="lst-item"><span><b>${h(p.nombre)}</b> · ART desde ${fmt(e.ini)} (${e.dias} días) · ${e.marca?'<span class="tag r">Marcada por jefatura</span>':e.cumple?`<span class="tag r">Cumplió ${aniosART()} años</span>`:`<span class="tag a">Cumple ${aniosART()} años el ${fmt(e.limite)}</span>`}</span><button class="btn s" onclick="editarCarpeta('${e.cs[e.cs.length-1].id}')">Ver</button></div>`).join('')}</div></div>` : ''}
+  ${ren.length ? `<div class="warn"><b>🤰 Estado de gravidez – renovación próxima (${ren.length})</b><div style="margin-top:6px">${ren.map(c=>`<div class="lst-item"><span><b>${h(nombreP(c.personaId))}</b> · certificado hasta el <b>${fmt(finCarpeta(c))}</b>${finCarpeta(c)<t?' <span class="tag r">Vencido</span>':''}</span><span><button class="btn s" onclick="extenderCarpeta('${c.id}')">Renovar</button> <button class="btn s" onclick="registrarNacimiento('${c.id}')">Registrar nacimiento</button></span></div>`).join('')}</div></div>` : ''}
   <div class="card"><h3 style="margin-top:0">Ausentes hoy por salud (${act.length})</h3>${act.length?act.map(c=>`<span class="tag ${claseCarpeta(c)==='ART'?'a':'r'}" style="margin:3px">${h(nombreP(c.personaId))} – ${etiquetaCarpeta(c)} – vuelve el ${fmt(addD(finCarpeta(c),1))}</span>`).join(''):'<span class="muted">Nadie.</span>'}</div>
   ${printHead('Carpetas médicas, licencias médicas y ART')}
   ${gsVisibles().map(g=>{ const arr = lista.filter(c=>persona(c.personaId)?.guardia===g); return grupo('car-'+g, tituloG(g), arr.length, tabla(arr)); }).join('')}
@@ -1563,11 +1568,11 @@ const lmPendientes = (ids) => DB.personal.filter(p=>!ids || ids.has(p.id)).flatM
 function badgeLM(c){ const e = episodioDe(c); if (!e || !e.lm) return ''; return `<span class="tag r">Licencia médica · ${e.dias} días</span> <span class="tag ${e.homo==='Homologada'?'v':'a'}">Homologación: ${e.homo}${e.ref.homoFecha?' '+fmt(e.ref.homoFecha):''}</span>`; }
 function badgeART(c){ const e = episodiosART(c.personaId).find(x=>x.cs.some(y=>y.id===c.id)); if (!e) return ''; return `<br><span class="tag a">ART · ${e.dias} días seguidos</span>${e.incap?` <span class="tag r">Incapacidad laboral${e.marca?' (jefatura)':''}</span>`:''}`; }
 function editarCarpeta(id, pre={}){
-  const c = id ? DB.carpetas.find(x=>x.id===id) : {personaId:pre.personaId||'', inicio:pre.inicio||hoy(), dias: pre.clase==='LM' ? umbralLM() : 1, clase: pre.clase||'CM', nroCert:'', presento:false, obs:''};
+  const c = id ? DB.carpetas.find(x=>x.id===id) : {personaId:pre.personaId||'', inicio:pre.inicio||hoy(), dias: pre.clase==='LM' ? umbralLM() : pre.clase==='GRAV' ? 30 : 1, clase: pre.clase||'CM', nroCert:'', presento:false, obs:''};
   const cl = claseCarpeta(c);
   modal(`<h2>${id?'Editar':'Nueva'} ${(CLASES_C[cl]||'carpeta médica').toLowerCase()}</h2><div class="grid g2">
   <div class="f"><label>Persona *</label><select id="mp"><option value="">Elegir…</option>${optPersonas(c.personaId,true)}</select></div>
-  <div class="f"><label>Tipo</label><select id="mt" onchange="mLM()">${[['CM',`Carpeta médica (menos de ${umbralLM()} días)`],['LM',`Licencia médica (${umbralLM()} días o más)`],['ART','ART (accidente o enfermedad de trabajo)'],...(cl==='FAM'?[['FAM','Familiar enfermo (usar Artículos)']]:[])].map(([k,t])=>`<option value="${k}" ${k===cl?'selected':''}>${t}</option>`).join('')}</select></div>
+  <div class="f"><label>Tipo</label><select id="mt" onchange="mLM()">${[['CM',`Carpeta médica (menos de ${umbralLM()} días)`],['LM',`Licencia médica (${umbralLM()} días o más)`],['ART','ART (accidente o enfermedad de trabajo)'],['GRAV','Estado de gravidez (no descuenta de los '+topeCarrera()+' días)'],...(cl==='FAM'?[['FAM','Familiar enfermo (usar Artículos)']]:[])].map(([k,t])=>`<option value="${k}" ${k===cl?'selected':''}>${t}</option>`).join('')}</select></div>
   <div class="f"><label>Fecha de inicio</label><input type="date" id="mi" value="${c.inicio}" oninput="mFin()"></div>
   <div class="f"><label>Cantidad de días</label><input type="number" min="1" id="md" value="${c.dias}" oninput="mFin()"></div>
   <div class="f"><label>…o fecha de fin</label><input type="date" id="mf" oninput="mDias()"></div>
@@ -1584,7 +1589,7 @@ function editarCarpeta(id, pre={}){
   <div id="mART" style="display:none"><div class="warn" style="margin-bottom:8px">La ART no descuenta de los ${topeCarrera()} días de carpeta y licencia médica. Con ${aniosART()} años seguidos de la misma ART se considera incapacidad laboral.</div>
     <label><input type="checkbox" id="mic" ${c.incap?'checked':''}> Jefatura la considera <b>incapacidad laboral</b></label>
     <div class="grid g2" style="margin-top:6px"><div class="f"><label>Fecha</label><input type="date" id="micf" value="${h(c.incap?.fecha||hoy())}"></div><div class="f"><label>Observaciones</label><input id="mico" value="${h(c.incap?.obs||'')}"></div></div></div>
-  <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarCarpeta('${id}')">Eliminar</button>`:''}${id&&(cl==='ART'||etiquetaCarpeta(c)==='Licencia médica')?`<button class="btn" onclick="cerrarModal();extenderCarpeta('${id}')">Extender</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarCarpeta('${id||''}')">Guardar</button></div>`);
+  <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarCarpeta('${id}')">Eliminar</button>`:''}${id&&(cl==='ART'||etiquetaCarpeta(c)==='Licencia médica'||(cl==='GRAV'&&!c.nacimiento))?`<button class="btn" onclick="cerrarModal();extenderCarpeta('${id}')">${cl==='GRAV'?'Renovar':'Extender'}</button>`:''}${id&&cl==='GRAV'&&!c.nacimiento?`<button class="btn" onclick="cerrarModal();registrarNacimiento('${id}')">Registrar nacimiento</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarCarpeta('${id||''}')">Guardar</button></div>`);
   window._cEd = id || ''; $('#mp').onchange = mLM; mFin();
 }
 function mFin(){ const i = val('mi'), d = Math.max(1, +val('md')||1); if (!i) return; const f = addD(i, d-1); $('#mf').value = f; $('#mr').textContent = fmt(addD(f,1)); mLM(); }
@@ -1592,7 +1597,7 @@ function mDias(){ const i = val('mi'), f = val('mf'); if (i && f && f>=i){ $('#m
 function mLM(){ // calcula si con esta carpeta (y las seguidas) llega a licencia médica
   const pid = val('mp'), i = val('mi'), d = Math.max(1, +val('md')||1), box = $('#mLM'), cl = val('mt'); if (!box || !i) return;
   $('#mART').style.display = cl==='ART' ? 'block' : 'none';
-  if (cl==='ART' || cl==='FAM'){ box.style.display = 'none'; window._cLM = false; $('#mCar').innerHTML = pid && cl==='ART' ? `Días de ART acumulados: <b>${diasART(pid)}</b>` : ''; return; }
+  if (cl==='ART' || cl==='FAM' || cl==='GRAV'){ box.style.display = 'none'; window._cLM = false; $('#mCar').innerHTML = pid && cl==='ART' ? `Días de ART acumulados: <b>${diasART(pid)}</b>` : ''; return; }
   const otras = DB.carpetas.filter(c=>c.personaId===pid && c.id!==window._cEd && ['CM','LM'].includes(claseCarpeta(c)));
   let ini = i, fin = addD(i, d-1), cambio = true;
   while (cambio){ cambio = false; otras.forEach(c => { const f = finCarpeta(c); if (c.inicio <= addD(fin,1) && f >= addD(ini,-1) && (c.inicio < ini || f > fin)){ if (c.inicio < ini) ini = c.inicio; if (f > fin) fin = f; cambio = true; } }); }
@@ -1635,7 +1640,7 @@ let filtroR = null;
 const MODULOS_INF = [
   ['general','Informe general de la base'], ['asistencia','Informe de asistencia'], ['horas','Informe de horas extras y saldos'],
   ['francos','Informe de francos compensatorios'], ['licencias','Informe de licencia anual'], ['capacitaciones','Informe de capacitaciones'],
-  ['carpetas','Informe de carpetas médicas, licencias médicas y ART'], ['articulos','Informe de artículos'], ['talleres','Informe de talleres de capacitación'], ['novedades','Informe del libro de novedades'], ['personal','Informe de dotación de personal']
+  ['carpetas','Informe de carpetas médicas, licencias médicas y ART'], ['articulos','Informe de artículos'], ['talleres','Informe de talleres de capacitación'], ['edfisica','Informe de educación física'], ['edfisica_eval','Informe evaluativo mensual de actividad física'], ['novedades','Informe del libro de novedades'], ['personal','Informe de dotación de personal']
 ];
 const COL_1 = '#6250d6';   // serie única (violeta), para no confundir con el color de una guardia
 const TXT1 = '#0b0b0b', TXT2 = '#52514e', GRID = '#e3e2de';
@@ -1985,7 +1990,7 @@ function infTalleres(c, ps){
 function informeHTML(c){
   const ps = alcance(c);
   const titulo = c.pid && c.mod==='general' ? 'Informe individual' : MODULOS_INF.find(m=>m[0]===c.mod)[1];
-  const fn = c.pid && c.mod==='general' ? infPersona : {general:infGeneral, asistencia:infAsistencia, horas:infHoras, francos:infFrancos, licencias:infLicencias, capacitaciones:infCapacitaciones, carpetas:infCarpetas, articulos:infArticulos, talleres:infTalleres, novedades:infNovedades, personal:infPersonal}[c.mod];
+  const fn = c.pid && c.mod==='general' ? infPersona : {general:infGeneral, asistencia:infAsistencia, horas:infHoras, francos:infFrancos, licencias:infLicencias, capacitaciones:infCapacitaciones, carpetas:infCarpetas, articulos:infArticulos, talleres:infTalleres, edfisica:infEdFisica, edfisica_eval:infEFEval, novedades:infNovedades, personal:infPersonal}[c.mod];
   const cuerpo = ps.length ? fn(c, ps) : sec('Sin datos', '<div class="h-vacio">No hay personal que coincida con el filtro elegido.</div>');
   return `<div class="h-head"><img src="logo-etac.jpg" alt="ETAC" onerror="this.remove()"><div><div class="h-inst">${esc(DB.config.institucion)}</div><div class="h-tit">${titulo}</div>
     <div class="h-sub">${textoAlcance(c, ps)}</div><div class="h-sub">Período: <b>${fmt(c.desde)}</b> al <b>${fmt(c.hasta)}</b></div></div>
@@ -2146,7 +2151,7 @@ async function borrarTodo(){
 }
 function migrar(d){ const b = datosIniciales(); for (const k of Object.keys(b)) if (d[k]==null) d[k] = b[k]; d.config = {...b.config, ...d.config};
   if (!d.config.fechaSaldoInicial) d.config.fechaSaldoInicial = hoy();
-  ['RET','AUS'].forEach(sg => { if (!d.config.codigos.some(c=>c.sigla===sg)){ const n = CODIGOS_INICIALES.find(c=>c.sigla===sg); const x = {...n}; if (d.config.codigos.some(c=>c.tecla===x.tecla)) x.tecla = ''; const i = d.config.codigos.findIndex(c=>c.sigla==='—'); d.config.codigos.splice(i<0?d.config.codigos.length:i, 0, x); } });
+  ['RET','AUS','EG'].forEach(sg => { if (!d.config.codigos.some(c=>c.sigla===sg)){ const n = CODIGOS_INICIALES.find(c=>c.sigla===sg); const x = {...n}; if (d.config.codigos.some(c=>c.tecla===x.tecla)) x.tecla = ''; const i = d.config.codigos.findIndex(c=>c.sigla==='—'); d.config.codigos.splice(i<0?d.config.codigos.length:i, 0, x); } });
   (d.carpetas||[]).forEach(c => { if (!c.clase){ const k = claseCarpeta(c); if (k !== 'FAM'){ c.clase = k; } } });
   const fam = (d.carpetas||[]).filter(c => !c.clase && claseCarpeta(c)==='FAM');
   fam.forEach(c => { if (!d.articulos.some(a=>a.id==='art-'+c.id)) d.articulos.push({id:'art-'+c.id, personaId:c.personaId, art:'55C', sub:'', inicio:c.inicio, dias:c.dias, modalidad:'', familiar:'', nroCert:c.nroCert||'', presento:!!c.presento, obs:c.obs||''}); });
@@ -2342,7 +2347,7 @@ function artDe(v, det){
   if (art==='55H') return {art, sub: /herman|suegr|abuel|niet/.test(d) ? 'otro' : 'directo'};
   return {art};
 }
-const tipoCarpeta = v => { const t = norm(v); if (!t) return 'Carpeta médica'; if (/\bart\b|accid|trabajo/.test(t)) return 'ART'; if (/famil/.test(t)) return 'Familiar enfermo'; if (/licen/.test(t)) return 'Licencia médica'; return 'Carpeta médica'; };
+const tipoCarpeta = v => { const t = norm(v); if (!t) return 'Carpeta médica'; if (/gravid|embaraz/.test(t)) return 'Estado de gravidez'; if (/\bart\b|accid|trabajo/.test(t)) return 'ART'; if (/famil/.test(t)) return 'Familiar enfermo'; if (/licen/.test(t)) return 'Licencia médica'; return 'Carpeta médica'; };
 const estadoCapDe = v => { const t = norm(v); if (/aprob/.test(t)) return 'aprobado'; if (/ausen|falt|no asist/.test(t)) return 'ausente'; return 'asistio'; };
 
 /* Definición de cada importación: columnas que reconoce (en orden de prioridad), planilla modelo y reglas */
@@ -2368,6 +2373,9 @@ const IMP = {
   talleres: { titulo:'Talleres de capacitación',
     campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo|instruct|dict/],['dni','DNI / Legajo',/dni|legajo|documento/],['tema','Tema / área',/tema|area|taller|curso/],['hasta','Hasta',/hasta|fin|ultima/],['desde','Desde',/desde|inicio|fecha|primera/],['guardias','Cantidad de guardias',/guardias|cantidad/],['obs','Observaciones',/observ/]],
     ver:['nombre','dni','tema','desde','hasta','guardias','obs'], oblig:['nombre','tema','desde'], modelo:[['APELLIDO Y NOMBRE','DNI','TEMA / ÁREA','DESDE','HASTA','CANTIDAD DE GUARDIAS','OBSERVACIONES'],['PEREZ JUAN','30111222','Socorrismo','03/12/2026','06/12/2026','2','']], anchos:[28,12,22,14,14,20,26] },
+  edfisica: { titulo:'Educación física (clases)',
+    campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo/],['dni','DNI / Legajo',/dni|legajo|documento/],['fecha','Fecha',/fecha|dia/],['guardia','Guardia',/guardia/],['estado','Estado',/estado|asist|presen/],['motivo','Motivo',/motivo|justif/],['tarde','Llegó tarde',/tarde/],['actividad','Actividad',/actividad/],['obs','Observaciones',/observ/]],
+    ver:['nombre','dni','fecha','guardia','estado','motivo','tarde','actividad','obs'], oblig:['nombre','fecha'], modelo:[['FECHA','GUARDIA','APELLIDO Y NOMBRE','DNI','ESTADO','MOTIVO','LLEGÓ TARDE','ACTIVIDAD','OBSERVACIONES'],['25/11/2026','C','PEREZ JUAN','30111222','Presente','','No','Actividad física',''],['25/11/2026','C','GOMEZ ANA','','Justificada','Franco','','Actividad física','']], anchos:[12,9,28,12,13,24,12,18,26] },
   asistencia: { titulo:'Asistencia',
     campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo/],['dni','DNI / Legajo',/dni|legajo|documento/],['fecha','Fecha',/fecha|dia/],['codigo','Código',/codigo|estado|asistencia|situacion|novedad/],['nota','Nota',/nota|observ/]],
     oblig:['nombre','fecha','codigo'] }
@@ -2497,6 +2505,19 @@ function giValidar(){
           if (pid && DB.articulos.some(z=>z.personaId===pid && z.art===a.art && z.inicio===de)){ n[0] = 'Ya está cargado'; col = 'd'; it.dup = true; }
           if (pid && ARTS[a.art].anual){ const u = usadosArt(pid, a.art, de.slice(0,4)); if (u + x.dias > ARTS[a.art].anual) rev(`Supera el tope anual (${u} ya usados + ${x.dias})`); } }
       }
+    }
+    if (mod==='edfisica'){
+      const f = fechaDe(v.fecha); it.calc = null; if (!f) mal('Fecha inválida');
+      const g0 = String(v.guardia||'').toUpperCase().replace(/GUARDIA|\s|"/g,''); const p = persona(pid);
+      const g = GUARDIAS.includes(g0) ? g0 : (p && f ? guardiaEn(p, f) : '');
+      if (!g && f) mal('Falta la guardia');
+      const es = norm(v.estado||''); const mt = norm(v.motivo||'');
+      const e = /^(p|presen|asist|si|sí|x|1)/.test(es) ? 'P' : /justif|^j/.test(es) || (mt && !/ausen/.test(es)) ? 'J' : /ausen|^a$|^no|falt|0/.test(es) ? 'A' : (es ? '' : 'P');
+      if (!e) mal(`Estado "${h(v.estado)}" no reconocido`);
+      const m = e==='J' ? (MOT_EF.find(x => mt && (norm(x[1]).split(/[\/ ]+/).some(w => w.length>3 && mt.includes(w)) || mt.includes(norm(x[2]).slice(0,5))))?.[0] || (/franc|reuni/.test(mt)?'fra':/licen/.test(mt)?'lic':/medic|art|enferm|carpeta/.test(mt)?'med':/comis|fijo|mant|agua/.test(mt)?'com':/admin/.test(mt)?'adm':/nutri/.test(mt)?'nut':/incend|ceniza|busq/.test(mt)?'inc':/capac|curso|pract/.test(mt)?'cap':'otr')) : '';
+      if (f && g && e){ it.calc = {fecha:f, guardia:g, e, m, tarde: e==='P' && siNo(v.tarde), obs:String(v.obs||''), actividad:String(v.actividad||'')};
+        n.unshift(`G${g} ${fmt(f)} · ${e==='P'?'Presente':e==='J'?'Justificada: '+MOT[m].n:'Ausente'}${it.calc.tarde?' (tarde)':''}`);
+        const ex = DB.clasesEF.find(c=>c.guardia===g && c.fecha===f); if (pid && ex?.regs?.[pid]?.e===e){ n[0] = 'Ya está cargado'; col = 'd'; it.dup = true; } }
     }
     if (mod==='talleres'){
       const de = fechaDe(v.desde), ha = fechaDe(v.hasta) || de, g = num(v.guardias) || 2; it.calc = null;
@@ -2655,6 +2676,11 @@ function giConfirmar(){
       if (enPl){ reg.asis.push({k, prev:null}); DB.asistencia[k] = {cod:'FC', nota:''}; } }
     if (mod==='articulos' && it.calc){ const x = it.calc; crear('articulos', {personaId:p.id, art:x.art, sub:x.sub||'', inicio:x.inicio, dias:x.dias, modalidad:x.modalidad||'', familiar:x.familiar||'', nroCert: v.nroCert!=null?String(v.nroCert):'', presento: !!v.nroCert, obs:String(v.obs||'')}); }
     if (mod==='talleres' && it.calc){ crear('talleres', {personaId:p.id, ...it.calc}); }
+    if (mod==='edfisica' && it.calc){ const x = it.calc;
+      let cl = DB.clasesEF.find(c=>c.guardia===x.guardia && c.fecha===x.fecha);
+      if (!cl) cl = crear('clasesEF', {guardia:x.guardia, fecha:x.fecha, actividad:x.actividad||'Actividad física', aCargo:'', hIni:'', hFin:'', novIni:'', novFin:'', regs:{}});
+      else if (!reg.actualizados.some(u=>u.id===cl.id) && !reg.creados.some(u=>u.id===cl.id)) reg.actualizados.push({col:'clasesEF', id:cl.id, prev:JSON.parse(JSON.stringify(cl))});
+      cl.regs = cl.regs || {}; cl.regs[p.id] = {e:x.e, ...(x.m?{m:x.m}:{}), ...(x.tarde?{tarde:true}:{}), ...(x.obs?{obs:x.obs}:{})}; }
     if (mod==='carpetas' && it.calc){ const c = crear('carpetas', {personaId:p.id, ...it.calc}); c.clase = claseCarpeta(c); if (c.clase==='CM' && c.dias >= umbralLM()) c.clase = 'LM'; if (c.clase==='LM') c.homo = 'Pendiente'; }
     if (mod==='capacitaciones' && it.calc){ const c0 = it.calc;
       let cap = DB.capacitaciones.find(c=>norm(c.tema)===norm(c0.tema) && c.fecha===c0.fecha);
@@ -2768,9 +2794,9 @@ const usadosArt = (pid, art, y, sinId) => DB.articulos.filter(a => a.personaId==
 const extraLA = l => DB.articulos.filter(a => a.art==='55G' && a.personaId===l.personaId && a.periodo===l.periodo).reduce((n,a)=>n+(+a.dias||0),0);
 
 /* ---------- Carpetas médicas, licencias médicas y ART ---------- */
-const claseCarpeta = c => c.clase || (/\bart\b|accid|trabajo/i.test(c.tipo||'') ? 'ART' : /famil/i.test(c.tipo||'') ? 'FAM' : /licen/i.test(c.tipo||'') ? 'LM' : 'CM');
-const CLASES_C = { CM:'Carpeta médica', LM:'Licencia médica', ART:'ART', FAM:'Familiar enfermo (pasar a Artículos)' };
-function etiquetaCarpeta(c){ const k = claseCarpeta(c); if (k==='ART' || k==='FAM') return CLASES_C[k]; const e = episodioDe(c); return e && e.lm ? 'Licencia médica' : 'Carpeta médica'; }
+const claseCarpeta = c => c.clase || (/gravid|embaraz/i.test(c.tipo||'') ? 'GRAV' : /\bart\b|accid|trabajo/i.test(c.tipo||'') ? 'ART' : /famil/i.test(c.tipo||'') ? 'FAM' : /licen/i.test(c.tipo||'') ? 'LM' : 'CM');
+const CLASES_C = { CM:'Carpeta médica', LM:'Licencia médica', ART:'ART', GRAV:'Estado de gravidez', FAM:'Familiar enfermo (pasar a Artículos)' };
+function etiquetaCarpeta(c){ const k = claseCarpeta(c); if (['ART','FAM','GRAV'].includes(k)) return CLASES_C[k]; const e = episodioDe(c); return e && e.lm ? 'Licencia médica' : 'Carpeta médica'; }
 const topeCarrera = () => +DB.config.carreraMed || 180;
 const avisoCarrera = () => +DB.config.carreraAviso || 150;
 const aniosART = () => +DB.config.artAnios || 2;
@@ -2970,7 +2996,7 @@ function evalEstimulo(p, y){
   for (const [k, v] of Object.entries(DB.asistencia)){ if (!k.startsWith(p.id+'|')) continue; const f = k.slice(k.indexOf('|')+1); if (f < d || f > hh || !v.cod) continue; reg++; if (!okC.includes(v.cod)) malos[v.cod] = (malos[v.cod]||0)+1; }
   Object.entries(malos).forEach(([k,n]) => mot.push(`${codigo(k)?.nombre||k}: ${n}`));
   const cs = DB.carpetas.filter(c => c.personaId===p.id && c.inicio <= hh && finCarpeta(c) >= d);
-  if (cs.length) mot.push(`${cs.length} carpeta(s) / licencia(s) médica(s) o ART`);
+  if (cs.length) mot.push(`${cs.length} carpeta(s), licencia(s) médica(s), ART o estado de gravidez`);
   const as = DB.articulos.filter(a => a.personaId===p.id && !ARTS[a.art]?.trabaja && a.inicio && a.inicio <= hh && finArt(a) >= d);
   if (as.length) mot.push(`Artículos: ${as.map(a=>a.art).join(', ')}`);
   if (p.ingreso && p.ingreso > d) aviso.push(`Ingresó el ${fmt(p.ingreso)}`);
@@ -3027,12 +3053,13 @@ async function borrarArticulo(id){ if (!(await confirmar('¿Eliminar este artíc
 /* ---------- Extender una licencia médica o ART ---------- */
 function extenderCarpeta(id){
   const c = DB.carpetas.find(x=>x.id===id); const fin = finCarpeta(c);
-  modal(`<h2>Extender ${etiquetaCarpeta(c).toLowerCase()}</h2><p><b>${h(nombreP(c.personaId))}</b> · desde ${fmt(c.inicio)} · hoy termina el <b>${fmt(fin)}</b></p>
-  <div class="grid g2"><div class="f"><label>Nueva fecha de fin (según el médico)</label><input type="date" id="exF" min="${addD(fin,1)}" value="${addD(fin,7)}"></div>
-  <div class="f"><label>N.º de certificado de la extensión</label><input id="exC"></div></div>
+  const gr = claseCarpeta(c)==='GRAV';
+  modal(`<h2>${gr?'Renovar':'Extender'} ${etiquetaCarpeta(c).toLowerCase()}</h2><p><b>${h(nombreP(c.personaId))}</b> · desde ${fmt(c.inicio)} · hoy termina el <b>${fmt(fin)}</b></p>
+  <div class="grid g2"><div class="f"><label>Nueva fecha de fin (según el médico)</label><input type="date" id="exF" min="${addD(fin,1)}" value="${addD(fin,gr?30:7)}"></div>
+  <div class="f"><label>N.º de certificado ${gr?'de la renovación':'de la extensión'}</label><input id="exC"></div></div>
   <div class="f"><label>Observaciones</label><input id="exO"></div>
-  ${(c.ext||[]).length?`<h3>Extensiones anteriores</h3><ul>${c.ext.map(e=>`<li>${fmt(e.desde)} al ${fmt(e.hasta)}${e.cert?' · cert. '+h(e.cert):''}${e.obs?' · '+h(e.obs):''}</li>`).join('')}</ul>`:''}
-  <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarExtension('${id}')">Extender</button></div>`);
+  ${(c.ext||[]).length?`<h3>${gr?'Renovaciones':'Extensiones'} anteriores</h3><ul>${c.ext.map(e=>`<li>${fmt(e.desde)} al ${fmt(e.hasta)}${e.cert?' · cert. '+h(e.cert):''}${e.obs?' · '+h(e.obs):''}</li>`).join('')}</ul>`:''}
+  <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarExtension('${id}')">${gr?'Renovar':'Extender'}</button></div>`);
 }
 function guardarExtension(id){
   const c = DB.carpetas.find(x=>x.id===id); const fin = finCarpeta(c); const nf = val('exF');
@@ -3040,7 +3067,295 @@ function guardarExtension(id){
   c.ext = c.ext || []; c.ext.push({desde:addD(fin,1), hasta:nf, cert:val('exC').trim(), obs:val('exO').trim(), cargada:hoy()});
   c.dias = diffD(c.inicio, nf) + 1;
   if (claseCarpeta(c)==='CM' && episodioDe(c)?.lm) c.clase = 'LM';
-  save(); cerrarModal(); render(); toast(`Extendida hasta el ${fmt(nf)} (${c.dias} días). Reincorpora el ${fmt(addD(nf,1))}.`, 'ok');
+  save(); cerrarModal(); render(); toast(`${claseCarpeta(c)==='GRAV'?'Renovada':'Extendida'} hasta el ${fmt(nf)} (${c.dias} días).`, 'ok');
+}
+const gravRenovar = ids => DB.carpetas.filter(c => claseCarpeta(c)==='GRAV' && !c.nacimiento && (!ids || ids.has(c.personaId)) && diffD(hoy(), finCarpeta(c)) <= 5 && diffD(finCarpeta(c), hoy()) <= 60);
+function registrarNacimiento(id){
+  const c = DB.carpetas.find(x=>x.id===id);
+  modal(`<h2>Registrar nacimiento</h2><p><b>${h(nombreP(c.personaId))}</b> · Estado de gravidez desde el ${fmt(c.inicio)}</p>
+  <div class="grid g2"><div class="f"><label>Fecha de nacimiento</label><input type="date" id="naF" min="${c.inicio}" value="${hoy()}" oninput="naPrev()"></div>
+  <div class="f"><label>Modalidad para la lactancia</label><select id="naM">${ARTS.LACT.modal.map(x=>`<option>${h(x)}</option>`).join('')}</select></div></div>
+  <div class="okbox" id="naP"></div>
+  <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarNacimiento('${id}')">Registrar</button></div>`);
+  window.naPrev = () => { const n = val('naF'); if (!n) return; const fm = addD(n, ARTS['55D'].d - 1); $('#naP').innerHTML = `• El estado de gravidez se cierra el <b>${fmt(n)}</b>.<br>• <b>Art. 55 inc. D – Maternidad:</b> del ${fmt(n)} al ${fmt(fm)} (${ARTS['55D'].d} días corridos).<br>• <b>Período de lactancia:</b> del ${fmt(addD(fm,1))} al ${fmt(addD(fm, ARTS.LACT.d))} (${ARTS.LACT.d} días), con la modalidad elegida.`; };
+  naPrev();
+}
+function guardarNacimiento(id){
+  const c = DB.carpetas.find(x=>x.id===id); const n = val('naF'); if (!n || n < c.inicio) return alert('Revisá la fecha de nacimiento');
+  c.nacimiento = n; c.dias = diffD(c.inicio, n) + 1;
+  const fm = addD(n, ARTS['55D'].d - 1);
+  const pone = (o) => { const i = DB.articulos.findIndex(a=>a.id===o.id); if (i>=0) DB.articulos[i] = {...DB.articulos[i], ...o}; else DB.articulos.push(o); };
+  pone({id:'mat-'+c.id, personaId:c.personaId, art:'55D', sub:'', inicio:n, dias:ARTS['55D'].d, modalidad:'', familiar:'', nroCert:'', presento:false, obs:'Generado al registrar el nacimiento'});
+  pone({id:'lac-'+c.id, personaId:c.personaId, art:'LACT', sub:'', inicio:addD(fm,1), dias:ARTS.LACT.d, modalidad:val('naM'), familiar:'', nroCert:'', presento:false, obs:'Generado al registrar el nacimiento'});
+  save(); cerrarModal(); render(); toast(`Nacimiento registrado. Maternidad hasta el ${fmt(fm)} y lactancia hasta el ${fmt(addD(fm, ARTS.LACT.d))}.`, 'ok');
+}
+
+/* =====================================================
+   24. EDUCACIÓN FÍSICA (partes de actividad, asistencia, evaluación)
+   ===================================================== */
+const MOT_EF = [
+  ['inc','Incendio / g. cenizas / búsqueda','incendio/búsqueda','#e91e63'],
+  ['cap','Capacitación / práctica / cursos','capacitación','#00a6d6'],
+  ['lic','Licencias','licencia','#3f3f46'],
+  ['med','ART / c. o l. médica / art. 55','c. médica/ART/art. 55','#e53935'],
+  ['fra','Francos / reunión','franco/reunión','#f2c500'],
+  ['com','Comisiones / p. fijos / mant. / sin agua','comisión','#00897b'],
+  ['adm','Administración','administración','#7e57c2'],
+  ['nut','Nutrición','nutrición','#8d6e63'],
+  ['otr','Otro','otro','#9e9e9e']
+];
+const MOT = Object.fromEntries(MOT_EF.map(m => [m[0], {n:m[1], c:m[2], col:m[3]}]));
+const COL_P_EF = '#ef7d00', COL_A_EF = '#c9c9c9';
+const cfgEF = () => ({agente:'', buena:15, inter:11, ...(DB.config.ef||{})});
+function motivoAuto(pid, f){ // justificación que el sistema ya conoce ese día
+  const c = celda(pid, f).cod;
+  if (!c || c==='P' || c==='PASIVA') return '';
+  if (c==='FC') return 'fra'; if (c==='LA') return 'lic'; if (c==='CAP') return 'cap'; if (c==='—') return '';
+  if (['CM','ART','EG'].includes(c) || /^55|LACT/.test(c)) return 'med';
+  return '';
+}
+function listaClase(cl){ // personas que corresponden a esa clase
+  const ids = new Set(Object.keys(cl.regs||{}));
+  DB.personal.filter(p => p.activo && guardiaEn(p, cl.fecha)===cl.guardia).forEach(p => ids.add(p.id));
+  return [...ids].map(persona).filter(Boolean).sort((a,b)=>a.nombre.localeCompare(b.nombre));
+}
+const estadoEF = (cl, pid) => cl.regs?.[pid] || {e:'A'};
+
+/* ---------- Lectura del mensaje de WhatsApp ---------- */
+function leerParte(txt){
+  const out = {campos:{}, nombres:[]}; let clave = null;
+  const claves = [['guardia',/^guardia\b/],['fecha',/^fecha\b/],['actividad',/^actividad\b/],['novIni',/^novedades? al inicio/],['hIni',/^hora de inicio/],['aCargo',/^a cargo/],['presentes',/^apellido|^presentes/],['total',/^total/],['novFin',/^novedades? al final/],['hFin',/^hora de final|^hora de fin/]];
+  String(txt||'').split(/\r?\n/).forEach(l0 => {
+    const l = l0.replace(/[*_~]/g,'').replace(/^[\s🔸🔹•▪️]+/u,'').trim(); if (!l) return;
+    const n = norm(l); const k = claves.find(([,re]) => re.test(n));
+    if (k){ clave = k[0]; const v = l.includes(':') ? l.slice(l.indexOf(':')+1).trim() : ''; if (clave !== 'presentes') out.campos[clave] = v; else if (v) out.nombres.push(...v.split(/[,;]/).map(x=>x.trim()).filter(Boolean)); return; }
+    if (/^parte de actividad/.test(n)) return;
+    if (clave==='presentes'){ const x = l.replace(/^[-–•\d.)\s]+/,'').trim(); if (x) out.nombres.push(x); }
+    else if (clave==='novIni' || clave==='novFin') out.campos[clave] = ((out.campos[clave]||'') + '\n' + l).trim();
+  });
+  const g = String(out.campos.guardia||'').toUpperCase().replace(/GUARDIA|\s|"/g,'');
+  out.guardia = GUARDIAS.includes(g) ? g : '';
+  out.fecha = parseFecha(String(out.campos.fecha||'').trim().split(/\s+/)[0]) || '';
+  const hh = t => { const m = String(t||'').match(/(\d{1,2})[:.h]?(\d{2})?/); return m ? String(m[1]).padStart(2,'0')+':'+(m[2]||'00') : ''; };
+  out.hIni = hh(out.campos.hIni); out.hFin = hh(out.campos.hFin);
+  out.total = +(String(out.campos.total||'').match(/\d+/)||[0])[0] || null;
+  return out;
+}
+function buscarEF(txt, g, f){ // "Reyes I", "De Zotti", "Lopez L" → candidatos
+  const w = normNom(txt).split(' ').filter(Boolean); if (!w.length) return [];
+  let ini = ''; if (w.length > 1 && w[w.length-1].length === 1) ini = w.pop();
+  const ap = w.join(' ');
+  const cands = DB.personal.filter(p => p.activo).filter(p => { const pn = normNom(p.nombre); if (!(pn === ap || pn.startsWith(ap+' '))) return false; if (!ini) return true; const resto = pn.slice(ap.length).trim().split(' '); return resto.some(x => x.startsWith(ini)); });
+  const deG = cands.filter(p => guardiaEn(p, f || hoy())===g);
+  return deG.length ? deG : cands;
+}
+function pegarParte(){
+  modal(`<h2>📋 Cargar desde el mensaje de WhatsApp</h2>
+  <p class="muted">Copiá el "Parte de actividad" del grupo y pegalo acá tal cual.</p>
+  <textarea id="ppT" style="min-height:260px;font-family:monospace" placeholder="🔸 PARTE DE ACTIVIDAD&#10;Guardia: C&#10;Fecha: 25/11/2026&#10;…"></textarea>
+  <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="procesarParte()">Leer mensaje</button></div>`, 'xl');
+}
+function procesarParte(){
+  const r = leerParte(val('ppT'));
+  if (!r.guardia || !r.fecha) return alert('No encontré la guardia o la fecha en el mensaje. Revisá que tenga "Guardia:" y "Fecha:".');
+  const filas = r.nombres.map(n => ({t:n, c:buscarEF(n, r.guardia, r.fecha)}));
+  window._pp = {r, filas};
+  const opt = (f) => `<option value="">— Elegir —</option>${(f.c.length>1?f.c:[]).map(p=>`<option value="${p.id}">${h(p.nombre)} (G${guardiaEn(p,r.fecha)})</option>`).join('')}<optgroup label="Todo el personal">${activos().map(p=>`<option value="${p.id}" ${f.c.length===1&&f.c[0].id===p.id?'selected':''}>${h(p.nombre)} (G${p.guardia})</option>`).join('')}</optgroup>`;
+  const ok = filas.filter(f=>f.c.length===1).length;
+  modal(`<h2>Parte de actividad – Guardia ${r.guardia} – ${fmt(r.fecha)}</h2>
+  <p>${h(r.campos.actividad||'Actividad física')} · A cargo: <b>${h(r.campos.aCargo||'—')}</b> · ${r.hIni||'?'} a ${r.hFin||'?'}</p>
+  ${r.total && r.total !== r.nombres.length ? `<div class="warn">El mensaje dice <b>${r.total}</b> efectivos pero la lista tiene <b>${r.nombres.length}</b> nombres.</div>` : ''}
+  ${DB.clasesEF.some(c=>c.guardia===r.guardia && c.fecha===r.fecha) ? `<div class="warn">Ya hay una clase cargada de la Guardia ${r.guardia} el ${fmt(r.fecha)}: se va a actualizar.</div>` : ''}
+  <p><b>${ok}</b> de ${filas.length} nombres reconocidos. Revisá los marcados en amarillo.</p>
+  <div class="tbl-wrap" style="max-height:48vh"><table class="tbl"><thead><tr><th>En el mensaje</th><th>Persona en el sistema</th></tr></thead><tbody>
+  ${filas.map((f,i)=>`<tr style="${f.c.length===1?'':'background:#fef9c3'}"><td>${h(f.t)}${f.c.length===1&&guardiaEn(f.c[0],r.fecha)!==r.guardia?' <span class="tag a">de otra guardia</span>':''}${f.c.length>1?' <span class="tag a">varias coincidencias</span>':''}${!f.c.length?' <span class="tag r">no encontrado</span>':''}</td><td><select id="pp_${i}" style="max-width:340px">${opt(f)}</select></td></tr>`).join('')}</tbody></table></div>
+  <div class="acc"><button class="btn" onclick="pegarParte()">Volver</button><button class="btn p" onclick="confirmarParte()">Continuar</button></div>`, 'xl');
+}
+function confirmarParte(){
+  const {r, filas} = window._pp; const regs = {};
+  filas.forEach((f,i) => { const pid = val('pp_'+i); if (pid) regs[pid] = {e:'P'}; });
+  const ex = DB.clasesEF.find(c=>c.guardia===r.guardia && c.fecha===r.fecha);
+  editarClase(ex ? ex.id : null, {guardia:r.guardia, fecha:r.fecha, actividad:r.campos.actividad||'Actividad física', aCargo:r.campos.aCargo||'', hIni:r.hIni, hFin:r.hFin, novIni:r.campos.novIni||'', novFin:r.campos.novFin||'', total:r.total, regsP:regs});
+}
+
+/* ---------- Carga / edición de una clase ---------- */
+function editarClase(id, pre){
+  const ex = id ? DB.clasesEF.find(c=>c.id===id) : null;
+  const t = hoy();
+  const cl = JSON.parse(JSON.stringify(ex || {guardia: F.g || guardiaDelDia(t) || 'A', fecha:t, actividad:'Actividad física', aCargo:'', hIni:'09:00', hFin:'', novIni:'', novFin:'', regs:{}}));
+  if (pre){ Object.assign(cl, {...pre, regs: cl.regs||{}}); delete cl.regsP;
+    if (pre.regsP){ Object.keys(cl.regs).forEach(k => { if (cl.regs[k].e==='P' && !pre.regsP[k]) delete cl.regs[k]; }); Object.assign(cl.regs, Object.fromEntries(Object.entries(pre.regsP).map(([k,v])=>[k, {...(cl.regs[k]||{}), ...v}]))); } }
+  window._cl = {id: id||'', cl, auto: !ex || !!pre};
+  modal(`<h2>${id?'Editar':'Nueva'} clase de educación física</h2><div id="clForm"></div>
+  <div class="acc">${id?`<button class="btn" style="margin-right:auto" onclick="borrarClase('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarClase()">Guardar clase</button></div>`, 'xl');
+  formClase();
+}
+function formClase(campo){
+  const {cl} = window._cl;
+  if (campo){ ['guardia','fecha','actividad','aCargo','hIni','hFin','novIni','novFin'].forEach(k => { const e = $('#cl_'+k); if (e) cl[k] = e.value; }); }
+  const ps = listaClase(cl);
+  // los que no tienen registro: se completan con lo que el sistema ya sabe
+  ps.forEach(p => { if (!cl.regs[p.id]){ const m = motivoAuto(p.id, cl.fecha); cl.regs[p.id] = m ? {e:'J', m, auto:true} : {e: window._cl.auto ? 'A' : 'A'}; } });
+  const n = {P:0, J:0, A:0}; ps.forEach(p => n[estadoEF(cl,p.id).e]++);
+  $('#clForm').innerHTML = `<div class="grid g4">
+    <div class="f"><label>Guardia</label><select id="cl_guardia" onchange="formClase('g')">${optG(cl.guardia)}</select></div>
+    <div class="f"><label>Fecha</label><input type="date" id="cl_fecha" value="${cl.fecha}" onchange="formClase('f')"></div>
+    <div class="f"><label>Actividad</label><input id="cl_actividad" value="${h(cl.actividad||'')}"></div>
+    <div class="f"><label>A cargo</label><input id="cl_aCargo" value="${h(cl.aCargo||'')}"></div>
+    <div class="f"><label>Hora de inicio</label><input type="time" id="cl_hIni" value="${h(cl.hIni||'')}"></div>
+    <div class="f"><label>Hora de finalización</label><input type="time" id="cl_hFin" value="${h(cl.hFin||'')}"></div>
+    <div class="f" style="grid-column:span 2"><label>Novedades al inicio</label><input id="cl_novIni" value="${h(cl.novIni||'')}"></div>
+    <div class="f" style="grid-column:span 4"><label>Novedades al finalizar</label><input id="cl_novFin" value="${h(cl.novFin||'')}"></div></div>
+    <div class="row" style="align-items:center;margin:6px 0"><b>Asistencia:</b> <span class="tag v">${n.P} presentes</span> <span class="tag a">${n.J} justificadas</span> <span class="tag r">${n.A} ausentes</span>${cl.total?` <span class="muted">(el mensaje decía ${cl.total})</span>`:''}
+      <button class="btn s" style="margin-left:auto" onclick="clTodos()">Marcar a todos "Presente" (menos los justificados)</button></div>
+    <div class="tbl-wrap" style="max-height:46vh"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th>Estado</th><th>Motivo (si está justificada)</th><th>Llegó tarde</th><th>Observación</th></tr></thead><tbody>
+    ${ps.map(p=>{ const r = estadoEF(cl,p.id); const otra = guardiaEn(p,cl.fecha)!==cl.guardia; return `<tr><td>${h(p.nombre)}${otra?` <span class="tag a">G${guardiaEn(p,cl.fecha)}</span>`:''}${r.auto?' <span class="tag c" title="Completado según francos, licencias, carpetas o artículos">auto</span>':''}</td>
+      <td><select onchange="clSet('${p.id}','e',this.value)">${[['P','Presente'],['J','Justificada'],['A','Ausente']].map(([k,x])=>`<option value="${k}" ${r.e===k?'selected':''}>${x}</option>`).join('')}</select></td>
+      <td>${r.e==='J'?`<select onchange="clSet('${p.id}','m',this.value)">${MOT_EF.map(m=>`<option value="${m[0]}" ${r.m===m[0]?'selected':''}>${m[1]}</option>`).join('')}</select>`:''}</td>
+      <td style="text-align:center">${r.e==='P'?`<input type="checkbox" ${r.tarde?'checked':''} onchange="clSet('${p.id}','tarde',this.checked)">`:''}</td>
+      <td><input style="width:100%" value="${h(r.obs||'')}" onchange="clSet('${p.id}','obs',this.value)"></td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No hay personal en esa guardia.</td></tr>'}</tbody></table></div>
+    <div class="row" style="margin-top:6px"><span class="muted">Agregar a alguien de otra guardia:</span><select id="clOtro"><option value="">Elegir…</option>${activos().filter(p=>!ps.includes(p)).map(p=>`<option value="${p.id}">${h(p.nombre)} (G${p.guardia})</option>`).join('')}</select><button class="btn s" onclick="if(val('clOtro')){clSet(val('clOtro'),'e','P')}">Agregar como presente</button></div>`;
+}
+function clSet(pid, k, v){ const r = window._cl.cl.regs[pid] = window._cl.cl.regs[pid] || {e:'A'}; r[k] = v; delete r.auto; if (k==='e' && v==='J' && !r.m) r.m = motivoAuto(pid, window._cl.cl.fecha) || 'otr'; if (k==='e' && v!=='P') delete r.tarde; formClase('x'); }
+function clTodos(){ const {cl} = window._cl; formClase('x'); listaClase(cl).forEach(p => { const r = cl.regs[p.id]; if (!r || r.e==='A') cl.regs[p.id] = {e:'P'}; }); formClase(); }
+function guardarClase(){
+  formClase('x'); const {id, cl} = window._cl;
+  if (!cl.fecha || !cl.guardia) return alert('Falta la guardia o la fecha');
+  const otra = DB.clasesEF.find(c => c.guardia===cl.guardia && c.fecha===cl.fecha && c.id!==id);
+  if (otra) return alert(`Ya hay una clase de la Guardia ${cl.guardia} el ${fmt(cl.fecha)}. Abrila desde la lista para editarla.`);
+  Object.keys(cl.regs).forEach(k => { if (!persona(k)) delete cl.regs[k]; });
+  delete cl.total;
+  if (id){ const i = DB.clasesEF.findIndex(c=>c.id===id); DB.clasesEF[i] = {...cl, id}; } else DB.clasesEF.push({...cl, id: uid()});
+  const n = Object.values(cl.regs).filter(r=>r.e==='P').length;
+  save(); cerrarModal(); render(); toast(`Clase guardada: Guardia ${cl.guardia}, ${fmt(cl.fecha)} – ${n} presentes.`, 'ok');
+}
+async function borrarClase(id){ if (!(await confirmar('¿Eliminar esta clase?'))) return; DB.clasesEF = DB.clasesEF.filter(c=>c.id!==id); save(); cerrarModal(); render(); }
+
+/* ---------- Cálculos ---------- */
+function datEF(ps, d, hh){
+  const cls = DB.clasesEF.filter(c => c.fecha >= d && c.fecha <= hh);
+  const r = {};
+  ps.forEach(p => {
+    const o = r[p.id] = {cl:0, P:0, J:0, A:0, tarde:0, m:{}};
+    cls.forEach(c => { const reg = c.regs?.[p.id]; const corresponde = guardiaEn(p, c.fecha)===c.guardia || reg; if (!corresponde) return;
+      if (!reg && !p.activo) return;
+      o.cl++; const e = reg?.e || 'A'; o[e]++; if (e==='J'){ const k = reg.m || 'otr'; o.m[k] = (o.m[k]||0) + 1; } if (reg?.tarde) o.tarde++; });
+    o.pct = o.cl ? Math.round(o.P*100/o.cl) : 0;
+  });
+  const porG = {}; GUARDIAS.forEach(g => porG[g] = cls.filter(c=>c.guardia===g).length);
+  return {cls, r, porG};
+}
+function valoracionEF(o){ const k = cfgEF(); if (!o.cl) return {t:'Sin clases', c:''}; if (o.J >= o.cl) return {t:'Sin valorar (todo justificado)', c:''}; return o.P >= k.buena ? {t:'Buena', c:'#d9ead3'} : o.P >= k.inter ? {t:'Intermedia', c:'#fff2cc'} : {t:'Baja', c:'#fce5cd'}; }
+const justTxt = o => Object.entries(o.m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${v} ${MOT[k]?.c||k}`).join(', ');
+const idEval = (d, hh) => d + '_' + hh;
+function evalDe(d, hh){ return DB.evalEF.find(e => e.id===idEval(d,hh)) || null; }
+
+/* ---------- Vista ---------- */
+function vEdFisica(){
+  const t = hoy(); if (!UI.ef) UI.ef = {desde: t.slice(0,8)+'01', hasta: t, tab:'clases'};
+  const {desde, hasta, tab} = UI.ef; const ps = activos().filter(pasa);
+  const {cls, r, porG} = datEF(ps, desde, hasta);
+  let cuerpo = '';
+  if (tab==='clases'){
+    const lista = cls.filter(c => !F.g || c.guardia===F.g).sort((a,b)=>b.fecha.localeCompare(a.fecha) || a.guardia.localeCompare(b.guardia));
+    cuerpo = gsVisibles().map(g => { const arr = lista.filter(c=>c.guardia===g); return grupo('ef-'+g, tituloG(g), arr.length+' clases', `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Actividad</th><th>A cargo</th><th>Horario</th><th class="num">Presentes</th><th class="num">Justif.</th><th class="num">Ausentes</th><th>Novedades</th><th class="noprint"></th></tr></thead><tbody>
+      ${arr.map(c=>{ const ls = listaClase(c); const k = {P:0,J:0,A:0}; ls.forEach(p=>k[estadoEF(c,p.id).e]++); return `<tr><td>${fmt(c.fecha)}</td><td>${h(c.actividad||'')}</td><td>${h(c.aCargo||'')}</td><td>${h(c.hIni||'')}${c.hFin?' a '+h(c.hFin):''}</td><td class="num"><b>${k.P}</b></td><td class="num">${k.J||''}</td><td class="num">${k.A||''}</td><td style="font-size:13px">${h([c.novIni,c.novFin].filter(Boolean).join(' · '))}</td><td class="noprint"><button class="btn s" onclick="editarClase('${c.id}')">Abrir</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Sin clases en el período.</td></tr>'}</tbody></table></div>`); }).join('');
+  } else if (tab==='resumen'){
+    cuerpo = gsVisibles().map(g => { const arr = ps.filter(p=>p.guardia===g); const mots = MOT_EF.filter(m => arr.some(p => r[p.id].m[m[0]]));
+      return grupo('efr-'+g, `${tituloG(g)} – ${porG[g]} clases`, arr.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th class="num">Clases</th><th class="num">Presentes</th><th class="num">%</th>${mots.map(m=>`<th class="num" title="${m[1]}" style="font-size:12px">Justif.: ${m[2]}</th>`).join('')}<th class="num">Ausentes</th><th class="num">Tarde</th><th>Valoración</th></tr></thead><tbody>
+      ${arr.map(p=>{ const o = r[p.id]; const v = valoracionEF(o); return `<tr><td style="white-space:nowrap"><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button></td><td class="num">${o.cl}</td><td class="num"><b>${o.P}</b></td><td class="num" style="white-space:nowrap">${o.cl?o.pct+' %':''}</td>${mots.map(m=>`<td class="num">${o.m[m[0]]||''}</td>`).join('')}<td class="num">${o.A||''}</td><td class="num">${o.tarde||''}</td><td><span class="tag" style="background:${v.c||'#eee'};color:#222">${v.t}</span></td></tr>`; }).join('')}</tbody></table></div>`); }).join('');
+  } else {
+    const ev = evalDe(desde, hasta) || {}; const k = cfgEF(); const obs = ev.obs || {};
+    cuerpo = `<div class="card"><h3 style="margin-top:0">Informe evaluativo del período ${fmt(desde)} al ${fmt(hasta)}</h3>
+      <div class="grid g3"><div class="f"><label>Mes / período (como sale en el informe)</label><input id="ev_titulo" value="${h(ev.titulo||MESES[+desde.slice(5,7)-1].toUpperCase()+(desde.slice(0,7)!==hasta.slice(0,7)?'/'+MESES[+hasta.slice(5,7)-1].toUpperCase():'')+' '+hasta.slice(0,4))}"></div>
+      <div class="f"><label>Agente técnico</label><input id="ev_agente" value="${h(ev.agente||k.agente||'')}"></div>
+      <div class="f"><label>Unidad técnica</label><input id="ev_unidad" value="${h(ev.unidad||'Educación Física – ETAC BASE PUNILLA')}"></div></div>
+      <div class="f"><label>Observaciones generales</label><textarea id="ev_general">${h(ev.general||'')}</textarea></div>
+      <div class="grid g3">${GUARDIAS.map(g=>`<div class="f"><label>Guardia ${g}</label><textarea id="ev_g${g}">${h(ev['g'+g]||'')}</textarea></div>`).join('')}</div>
+      <div class="grid g2"><div class="f"><label>Aspectos a reforzar (uno por renglón)</label><textarea id="ev_reforzar">${h(ev.reforzar||'')}</textarea></div><div class="f"><label>Conclusión</label><textarea id="ev_conclusion">${h(ev.conclusion||'')}</textarea></div></div></div>
+      ${gsVisibles().map(g=>{ const arr = ps.filter(p=>p.guardia===g); return grupo('efe-'+g, tituloG(g)+' – observación por persona', arr.length, `<div class="pad">${arr.map(p=>{ const o = r[p.id], v = valoracionEF(o); return `<div class="lst-item" style="gap:10px"><span style="min-width:230px"><b>${h(p.nombre)}</b> <span class="muted">${o.P}/${o.cl}</span> <span class="tag" style="background:${v.c||'#eee'};color:#222">${v.t}</span></span><input class="evObs" data-p="${p.id}" style="flex:1" value="${h(obs[p.id]||'')}" placeholder="Ej.: Mantiene su rendimiento"></div>`; }).join('')}</div>`); }).join('')}
+      <div class="row noprint" style="margin-top:10px"><button class="btn p" onclick="guardarEval()">Guardar evaluación</button><button class="btn d" onclick="guardarEval(true)">Guardar y ver el informe evaluativo</button></div>
+      <div class="card"><h3 style="margin-top:0">Referencia de asistencia</h3><div class="row"><div class="f"><label>Buena desde (clases)</label><input type="number" id="ev_b" value="${k.buena}" style="width:90px"></div><div class="f"><label>Intermedia desde (clases)</label><input type="number" id="ev_i" value="${k.inter}" style="width:90px"></div><button class="btn" onclick="guardarRefEF()">Guardar</button></div>
+      <p class="muted" style="margin:0">Hoy: Buena ${k.buena} o más · Intermedia ${k.inter} a ${k.buena-1} · Baja 0 a ${k.inter-1} clases presentes. Si todas las clases están justificadas, no se valora.</p></div>`;
+  }
+  return `<h1>Educación física</h1>
+  ${barra('edfisica', `<div><label>Desde</label><input type="date" value="${desde}" onchange="UI.ef.desde=this.value;render()"></div><div><label>Hasta</label><input type="date" value="${hasta}" onchange="UI.ef.hasta=this.value;render()"></div>
+    <div><label>&nbsp;</label><button class="btn" onclick="efMes(-1)">◀ Mes</button> <button class="btn" onclick="efMes(1)">Mes ▶</button></div>`)}
+  <div class="row noprint" style="margin-bottom:10px"><button class="btn p" onclick="pegarParte()">📋 Pegar mensaje de WhatsApp</button><button class="btn p" onclick="editarClase()">+ Cargar clase</button>${btnImport('edfisica')}<button class="btn" onclick="imprimir()">Imprimir</button></div>
+  <div class="grid g4">${GUARDIAS.filter(g=>!F.g||g===F.g).map(g=>{ const pg = ps.filter(p=>p.guardia===g); const P = pg.reduce((n,p)=>n+r[p.id].P,0), C = pg.reduce((n,p)=>n+r[p.id].cl,0); return `<div class="stat"><div class="n">${C?Math.round(P*100/C):0} %</div><div class="l">Asistencia Guardia ${g} · ${porG[g]} clases</div></div>`; }).join('')}</div>
+  <div class="tabs noprint">${[['clases','Clases'],['resumen','Resumen por persona'],['eval','Evaluación del período']].map(([k,x])=>`<button class="${k===tab?'act':''}" onclick="UI.ef.tab='${k}';render()">${x}</button>`).join('')}</div>
+  ${printHead('Educación física')}${cuerpo}${printFoot()}`;
+}
+function efMes(d){ const b = addM(UI.ef.desde.slice(0,8)+'01', d); UI.ef.desde = b; UI.ef.hasta = addD(addM(b,1),-1); render(); }
+function guardarEval(ver){
+  const {desde, hasta} = UI.ef; const id = idEval(desde, hasta);
+  let e = DB.evalEF.find(x=>x.id===id); if (!e){ e = {id, desde, hasta}; DB.evalEF.push(e); }
+  Object.assign(e, {titulo:val('ev_titulo'), agente:val('ev_agente'), unidad:val('ev_unidad'), general:val('ev_general'), gA:val('ev_gA'), gB:val('ev_gB'), gC:val('ev_gC'), reforzar:val('ev_reforzar'), conclusion:val('ev_conclusion')});
+  e.obs = e.obs || {}; $$('.evObs').forEach(i => { if (i.value.trim()) e.obs[i.dataset.p] = i.value.trim(); else delete e.obs[i.dataset.p]; });
+  if (val('ev_agente')) DB.config.ef = {...cfgEF(), agente: val('ev_agente')};
+  save(); toast('Evaluación guardada','ok');
+  if (ver){ UI.inf = {...defInf(), mod:'edfisica_eval', desde, hasta, pid:''}; ir('informes'); } else render();
+}
+function guardarRefEF(){ DB.config.ef = {...cfgEF(), buena: +val('ev_b')||15, inter: +val('ev_i')||11}; save(); render(); toast('Referencia guardada','ok'); }
+
+/* ---------- Gráfico de barras apiladas por persona ---------- */
+function gApilado(items, series, o={}){
+  const W = o.w || 600, row = 22, L = 170, R = 40, T = 4; if (!items.length) return `<div class="h-vacio">Sin datos en el período.</div>`;
+  series = series.filter(s => items.some(it => it.v[s.k]));
+  const max = Math.max(1, ...items.map(it => series.reduce((n,s)=>n+(it.v[s.k]||0),0)));
+  const filasL = []; { let lx = 4, fl = []; series.forEach(s => { const w = 18 + s.n.length*5.4; if (lx + w > W && fl.length){ filasL.push(fl); fl = []; lx = 4; } fl.push({s, x:lx}); lx += w; }); if (fl.length) filasL.push(fl); }
+  const H = T*2 + row*items.length + 10 + filasL.length*16;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" font-family="system-ui,Segoe UI,Arial" font-size="11"><line x1="${L}" x2="${L}" y1="0" y2="${T*2+row*items.length}" stroke="#9a9994"/>`;
+  items.forEach((it,i) => { const y = T + row*i; let x = L; svg += `<text x="${L-8}" y="${y+row/2+4}" text-anchor="end" fill="${TXT1}">${esc(tr(it.l, 26))}</text>`;
+    series.forEach(s => { const v = it.v[s.k]||0; if (!v) return; const w = v/max*(W-L-R); svg += `<rect x="${x}" y="${y+4}" width="${Math.max(0,w-1)}" height="${row-8}" fill="${s.c}"><title>${esc(it.l)} – ${esc(s.n)}: ${v}</title></rect>`; if (w > 16) svg += `<text x="${x+w/2}" y="${y+row/2+4}" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">${v}</text>`; x += w; });
+    const tot = series.reduce((n,s)=>n+(it.v[s.k]||0),0); svg += `<text x="${x+5}" y="${y+row/2+4}" fill="${TXT2}">${tot}</text>`; });
+  filasL.forEach((fl, j) => { const ly = T*2 + row*items.length + 14 + j*16; fl.forEach(({s, x}) => { svg += `<rect x="${x}" y="${ly-8}" width="10" height="10" fill="${s.c}"/><text x="${x+13}" y="${ly+1}" fill="${TXT2}" font-size="10">${esc(s.n)}</text>`; }); });
+  return svg + '</svg>';
+}
+const SERIES_EF = () => [{k:'P', n:'presente', c:COL_P_EF}, ...MOT_EF.map(m=>({k:m[0], n:m[2], c:m[3]})), {k:'A', n:'ausente', c:COL_A_EF}];
+
+/* ---------- Informes ---------- */
+function infEdFisica(c, ps){
+  const {cls, r, porG} = datEF(ps, c.desde, c.hasta); const gs = c.pid ? [persona(c.pid).guardia] : gsDe(c, ps); const meses = mesesEntre(c.desde, c.hasta);
+  const tot = ps.reduce((o,p)=>{ const x = r[p.id]; o.cl+=x.cl; o.P+=x.P; o.J+=x.J; o.A+=x.A; o.t+=x.tarde; return o; }, {cl:0,P:0,J:0,A:0,t:0});
+  const porGr = gs.map(g => { const pg = ps.filter(p=>p.guardia===g); const P = pg.reduce((n,p)=>n+r[p.id].P,0), C = pg.reduce((n,p)=>n+r[p.id].cl,0); return {g, pct: C?pct(P,C):0, n: porG[g]}; });
+  const motT = {}; ps.forEach(p=>Object.entries(r[p.id].m).forEach(([k,v])=>motT[k]=(motT[k]||0)+v));
+  const vals = ps.map(p=>valoracionEF(r[p.id]).t); const cuenta = t => vals.filter(x=>x===t).length;
+  if (c.pid){ const p = ps[0], o = r[p.id], v = valoracionEF(o);
+    const mis = cls.filter(k => k.regs?.[p.id] || guardiaEn(p,k.fecha)===k.guardia).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+    return sec('Resumen', kpis([[o.cl,'Clases'],[o.P,'Presente'],[fP(o.pct),'Asistencia'],[o.J,'Justificadas'],[o.A,'Ausentes'],[o.tarde,'Llegadas tarde'],[v.t,'Valoración']]))
+      + sec('Justificadas por motivo', `<div>${justTxt(o)||'Ninguna.'}</div>`)
+      + (meses.length>1 ? sec('Asistencia por mes', graf('','', gBarrasV(meses.map(k=>({l:mesCorto(k), v:mis.filter(x=>x.fecha.startsWith(k) && x.regs?.[p.id]?.e==='P').length})), {w:600, h:200}))) : '')
+      + sec('Detalle de clases', tablaH(['Fecha','Guardia','Actividad','Estado','Observación'], mis.map(k=>{ const e = k.regs?.[p.id]; return [fmt(k.fecha), k.guardia, esc(k.actividad||''), !e||e.e==='A'?'<b>Ausente</b>':e.e==='P'?'Presente'+(e.tarde?' (tarde)':''):'Justificada: '+esc(MOT[e.m]?.n||''), esc(e?.obs||'')]; })));
+  }
+  return sec('Resumen ejecutivo', resumen([
+    cls.length ? `Se dictaron <b>${cls.length}</b> clases de educación física (${gs.map(g=>`G${g}: ${porG[g]}`).join(' · ')}).` : 'No hay clases cargadas en el período.',
+    tot.cl ? `Asistencia general: <b>${fP(pct(tot.P,tot.cl))}</b> (${tot.P} presencias sobre ${tot.cl}). Justificadas: ${tot.J} · Ausentes: ${tot.A} · Llegadas tarde: ${tot.t}.` : '',
+    porGr.length>1 && tot.cl ? `Mayor asistencia: <b>Guardia ${porGr.slice().sort((a,b)=>b.pct-a.pct)[0].g}</b>; menor: <b>Guardia ${porGr.slice().sort((a,b)=>a.pct-b.pct)[0].g}</b>.` : '',
+    tot.cl ? `Valoración: ${cuenta('Buena')} buena(s), ${cuenta('Intermedia')} intermedia(s) y ${cuenta('Baja')} baja(s).` : ''
+  ]))
+  + sec('Indicadores', kpis([[cls.length,'Clases dictadas'],[tot.cl?fP(pct(tot.P,tot.cl)):'—','Asistencia'],[tot.J,'Justificadas'],[tot.A,'Ausentes']]))
+  + sec('Gráficos', `<div class="h-dos">${porGr.length>1?graf('Asistencia por guardia','% de presencias sobre clases', gBarrasV(porGr.map(x=>({l:'Guardia '+x.g, v:x.pct, c:COL_G[x.g]})), {fmt:fP, max:100, ejeFmt:v=>v+' %'})):''}
+      ${graf('Justificadas por motivo','Cantidad de clases', gBarrasH(Object.entries(motT).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({l:MOT[k]?.n||k, v, c:MOT[k]?.col})), {w:380, L:180}))}</div>
+      ${meses.length>1?graf('Asistencia por mes','% de presencias', gLineas(meses.map(mesCorto), gs.map(g=>({n:'Guardia '+g, c:COL_G[g], values:meses.map(k=>{ const fin = addD(addM(k+'-01',1),-1); const dd = datEF(ps.filter(p=>p.guardia===g), k+'-01', fin); const P = Object.values(dd.r).reduce((n,x)=>n+x.P,0), C = Object.values(dd.r).reduce((n,x)=>n+x.cl,0); return C?pct(P,C):0; })})), {fmt:fP}), leyendaG(gs)):''}`)
+  + gs.map(g => { const pg = ps.filter(p=>p.guardia===g);
+      return sec(`Guardia ${g} – ${porG[g]} clases`, graf('Asistencia y justificadas por persona','', gApilado(pg.map(p=>({l:p.nombre, v:{P:r[p.id].P, A:r[p.id].A, ...r[p.id].m}})), SERIES_EF()))
+        + tablaH(['Apellido y nombre','Clases','Presente','%','Justificadas','Ausente','Tarde','Valoración'], pg.map(p=>{ const o = r[p.id]; return [esc(p.nombre),o.cl,`<b>${o.P}</b>`,o.cl?fP(o.pct):'',esc(justTxt(o)),o.A||'',o.tarde||'',valoracionEF(o).t]; }), {num:[1,2,3,5,6]})); }).join('')
+  + `<div class="h-def">Asistencia = clases presentes sobre las clases de su guardia en el período. Valoración: Buena ${cfgEF().buena} o más presentes, Intermedia ${cfgEF().inter} a ${cfgEF().buena-1}, Baja menos de ${cfgEF().inter}.</div>`;
+}
+function infEFEval(c, ps){
+  const {cls, r, porG} = datEF(ps, c.desde, c.hasta); const ev = evalDe(c.desde, c.hasta) || {}; const k = cfgEF(); const gs = gsDe(c, ps);
+  const dur = Math.max(0, ...gs.map(g=>porG[g]));
+  const par = t => esc(t||'').split(/\n+/).filter(Boolean).map(x=>`<p style="margin:4px 0">${x}</p>`).join('') || '<p class="muted" style="margin:4px 0">—</p>';
+  return `<div class="h-sec"><div style="text-align:center"><div style="font-size:19px;font-weight:800">Informe Evaluativo Mensual de Actividad Física</div><div style="font-size:15px;font-weight:700;margin-top:4px">Mes: ${esc(ev.titulo||'')}</div><div style="font-size:14px;margin-top:2px">Unidad Técnica: ${esc(ev.unidad||'Educación Física')}</div></div>
+    <p style="margin-top:12px"><b>Agente técnico:</b> ${esc(ev.agente||k.agente||'')}</p><p><b>Duración de la evaluación:</b> ${dur} clases por guardia.</p></div>`
+  + sec('Observaciones generales', par(ev.general) + gs.map(g=>`<p style="margin:6px 0"><b>Guardia ${g}:</b> ${esc(ev['g'+g]||'—')}</p>`).join(''))
+  + sec('Referencia de asistencia', `<div>La valoración de la asistencia es considerando las inasistencias justificadas consignadas en cada caso.</div><ul style="margin:6px 0"><li><span style="background:#d9ead3;padding:0 6px">ASISTENCIA BUENA</span>: ${k.buena} clases o más.</li><li><span style="background:#fff2cc;padding:0 6px">ASISTENCIA INTERMEDIA</span>: ${k.inter} a ${k.buena-1} clases.</li><li><span style="background:#fce5cd;padding:0 6px">ASISTENCIA BAJA</span>: 0 a ${k.inter-1} clases.</li></ul>`)
+  + gs.map(g => { const pg = ps.filter(p=>p.guardia===g);
+      return `<div class="h-sec"><h4>Guardia ${g}</h4><table class="ht"><thead><tr><th>NOMBRE</th><th class="n">${porG[g]} DÍAS</th><th>JUSTIFICADAS</th><th>OBSERVACIÓN</th></tr></thead><tbody>${pg.map(p=>{ const o = r[p.id], v = valoracionEF(o); return `<tr style="background:${v.c||'#fff'}"><td>${esc(p.nombre)}</td><td class="n"><b>${o.P}</b></td><td>${esc(justTxt(o))}${o.tarde?`${justTxt(o)?', ':''}${o.tarde} llegada(s) tarde`:''}</td><td>${esc((ev.obs||{})[p.id]||'')}</td></tr>`; }).join('')}</tbody></table></div>`; }).join('')
+  + sec('Aspectos a reforzar', ev.reforzar ? `<ul style="margin:4px 0">${esc(ev.reforzar).split(/\n+/).filter(Boolean).map(x=>`<li>${x}</li>`).join('')}</ul>` : '<p class="muted">—</p>')
+  + sec('Conclusión final', par(ev.conclusion))
+  + (cls.length ? '' : `<div class="h-def">No hay clases cargadas entre el ${fmt(c.desde)} y el ${fmt(c.hasta)}.</div>`);
 }
 
 /* =====================================================
@@ -3086,10 +3401,11 @@ const esAdmin = () => !SES || SES.perfil?.rol === 'admin';
 const soloLectura = () => !!SES && SES.perfil?.rol !== 'admin';
 
 /* ---------- Cada dato del sistema se convierte en una fila ---------- */
-const COLS = ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones','talleres','articulos','otorgados'];
+const COLS = ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones','talleres','articulos','otorgados','clasesEF','evalEF'];
 function guardiaDeReg(col, o){
   if (col==='personal') return o.guardia || null;
-  if (col==='novedades') return o.guardia || null;
+  if (col==='novedades' || col==='clasesEF') return o.guardia || null;
+  if (col==='evalEF') return null;
   if (col==='capacitaciones' || col==='importaciones') return null;
   const p = o.personaId && persona(o.personaId); return p ? p.guardia : null;
 }
@@ -3326,7 +3642,7 @@ window.addEventListener('online', () => { estadoSync(); if (SES){ enviar().then(
 window.addEventListener('offline', estadoSync);
 
 /* ---------- Rescate de los datos locales anteriores a la nube ---------- */
-const NOMBRES_COL = {personal:'personas', horas:'horas extras', francos:'francos', licencias:'licencias', capacitaciones:'capacitaciones', carpetas:'carpetas médicas', cambios:'cambios de guardia', novedades:'novedades', importaciones:'importaciones', talleres:'talleres', articulos:'artículos', otorgados:'francos otorgados'};
+const NOMBRES_COL = {personal:'personas', horas:'horas extras', francos:'francos', licencias:'licencias', capacitaciones:'capacitaciones', carpetas:'carpetas médicas', cambios:'cambios de guardia', novedades:'novedades', importaciones:'importaciones', talleres:'talleres', articulos:'artículos', otorgados:'francos otorgados', clasesEF:'clases de educación física', evalEF:'evaluaciones de educación física'};
 function faltantesLocal(viejo){
   const f = {}; let total = 0;
   for (const col of COLS){ const ids = new Set((DB[col]||[]).map(x=>x.id)); f[col] = (viejo[col]||[]).filter(x => x && x.id && !ids.has(x.id)); total += f[col].length; }
@@ -3377,6 +3693,7 @@ function planDuplicados(db){
   for (const col of ['horas','francos','licencias','carpetas','novedades','cambios','talleres','articulos','otorgados']) (db[col]||[]).forEach(x => { suma(x.personaId); suma(x.conId); });
   Object.keys(db.asistencia||{}).forEach(k => suma(k.split('|')[0]));
   (db.capacitaciones||[]).forEach(c => Object.keys(c.asistentes||{}).forEach(suma));
+  (db.clasesEF||[]).forEach(c => Object.keys(c.regs||{}).forEach(suma));
   const grupos = {};
   db.personal.forEach((p, i) => { const k = normNom(p.nombre); if (k) (grupos[k] = grupos[k] || []).push({p, i}); });
   const plan = [];
@@ -3421,6 +3738,8 @@ function aplicarUnificacion(db, plan){
     if (capVistas[f]){ for (const [pid, v] of Object.entries(as)) if (!(pid in capVistas[f].asistentes)) capVistas[f].asistentes[pid] = v; iguales++; return false; }
     capVistas[f] = c; return true;
   });
+  (db.clasesEF||[]).forEach(c => { const n = {}; for (const [pid, v] of Object.entries(c.regs||{})){ const m = M(pid); if (!n[m] || (n[m].e!=='P' && v.e==='P')) n[m] = v; } c.regs = n; });
+  (db.evalEF||[]).forEach(e => { const n = {}; for (const [pid, v] of Object.entries(e.obs||{})) n[M(pid)] = n[M(pid)] || v; e.obs = n; });
   const asis = {};
   for (const [k, v] of Object.entries(db.asistencia||{})){
     const [pid, f] = k.split('|'); const nk = M(pid) + '|' + f;
@@ -3442,7 +3761,8 @@ const CLAVES_DUP = {
   talleres:       {t:'Talleres', k:x=>[x.personaId,normNom(x.tema),x.desde], d:x=>`${x.tema} ${fmt(x.desde)}`},
   otorgados:      {t:'Francos de jefatura', k:x=>[x.personaId,x.fecha,nt(x.motivo)], d:x=>fmt(x.fecha)},
   novedades:      {t:'Novedades', k:x=>[x.fecha,x.guardia||'',nt(x.texto)], d:x=>`${fmt(x.fecha)} ${String(x.texto||'').slice(0,40)}`, sinP:true},
-  cambios:        {t:'Cambios de guardia', k:x=>[x.personaId,x.conId,x.fecha], d:x=>fmt(x.fecha)}
+  cambios:        {t:'Cambios de guardia', k:x=>[x.personaId,x.conId,x.fecha], d:x=>fmt(x.fecha)},
+  clasesEF:       {t:'Clases de educación física', k:x=>[x.guardia,x.fecha], d:x=>`Guardia ${x.guardia} ${fmt(x.fecha)}`, sinP:true}
 };
 const lleno = v => !(v==null || v==='' || v===false || (Array.isArray(v)&&!v.length) || (typeof v==='object' && !Array.isArray(v) && !Object.keys(v).length));
 function puntaje(col, x){
@@ -3451,6 +3771,7 @@ function puntaje(col, x){
   if (col==='horas' && !x.anulado) n += 1000;
   if (col==='licencias') n += (x.franjas||[]).length*10;
   if (col==='capacitaciones') n += Object.keys(x.asistentes||{}).length;
+  if (col==='clasesEF') n += Object.values(x.regs||{}).filter(r=>r.e==='P').length;
   if (col==='francos' && x.origen) n += 5;
   return n;
 }
@@ -3473,6 +3794,7 @@ function aplicarRegistros(db, plan){
       for (const [k, v] of Object.entries(o)) if (!['id','importId','anulado','motivoAnulacion','forzado','justif','ejemplo'].includes(k) && !lleno(q[k]) && lleno(v)) q[k] = JSON.parse(JSON.stringify(v));
       if (col==='licencias'){ const ks = new Set(q.franjas.map(f=>f.desde+'|'+f.hasta)); (o.franjas||[]).forEach(f=>{ if (!ks.has(f.desde+'|'+f.hasta)){ q.franjas.push({...f}); ks.add(f.desde+'|'+f.hasta); } }); q.franjas.sort((a,b)=>a.desde.localeCompare(b.desde)); q.disponibles = Math.max(+q.disponibles||0, +o.disponibles||0); }
       if (col==='capacitaciones') for (const [pid, v] of Object.entries(o.asistentes||{})) if (!q.asistentes[pid]) q.asistentes[pid] = v;
+      if (col==='clasesEF') for (const [pid, v] of Object.entries(o.regs||{})) if (!q.regs[pid] || (q.regs[pid].e==='A' && v.e!=='A')) q.regs[pid] = v;
       if (col==='carpetas' && (o.ext||[]).length){ q.ext = q.ext || []; const ks = new Set(q.ext.map(e=>e.hasta)); o.ext.forEach(e=>{ if (!ks.has(e.hasta)) q.ext.push({...e}); }); }
       if (col==='carpetas' && o.presento) q.presento = true;
     }));
