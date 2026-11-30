@@ -5,7 +5,7 @@
 > Primera versión armada por Claude Code a partir del código y los commits. El porcentaje es una estimación: corregilo si no coincide.
 
 **Autor:** Maldonado Jorge Matias
-**Última actualización:** 30/11/2026
+**Última actualización:** 01/12/2026
 
 ## Descripción
 Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licencias, talleres y más. Funciona sin internet y sincroniza con una base en línea en Supabase.
@@ -14,6 +14,7 @@ Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licenc
 **75 %** · **Fase 5 — Versión 5: francos con vencimiento, licencias y contadores de carrera.**
 
 ## Último trabajo hecho
+- Seguridad: pdf.js pasó de la versión 3.11.174, con una falla grave conocida, a la 6.5.438, y abre los PDF sin permitir que ejecuten código.
 - Estado de gravidez con maternidad y lactancia automáticas.
 - Módulo de Educación física.
 - Buscar y quitar registros duplicados en todos los módulos.

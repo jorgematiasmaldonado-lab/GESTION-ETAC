@@ -1154,11 +1154,26 @@ function calMover(d){ let [y,m] = UI.calMes.split('-').map(Number); m+=d; if(m<1
 /* ---------- 11.b IMPORTACIÓN DE LICENCIAS ---------- */
 const LIBS = {
   xlsx: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
-  pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-  pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
   ocr: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'
 };
 const cargados = {};
+// pdf.js 6.5.438 (versión fija). Reemplaza a la 3.11.174, que tenía una falla grave (CVE-2024-4367):
+// un PDF armado a propósito podía ejecutar código. Desde la versión 4 se distribuye como módulo, por eso
+// se carga con import() y solo cuando hace falta leer un PDF.
+const PDFJS_VERSION = '6.5.438';
+const PDFJS_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/`;
+let _pdfjs = null;
+function cargarPdfjs(){
+  if (!_pdfjs) _pdfjs = import(PDFJS_URL + 'pdf.min.mjs')
+    .then(m => { m.GlobalWorkerOptions.workerSrc = PDFJS_URL + 'pdf.worker.min.mjs'; return m; })
+    .catch(() => { _pdfjs = null; throw new Error('No se pudo cargar el lector de PDF. Revisá la conexión a internet (solo hace falta para importar Excel o PDF; los CSV funcionan sin internet).'); });
+  return _pdfjs;
+}
+// Abre un PDF sin permitir que ejecute código (isEvalSupported: false) y sin formularios XFA
+async function abrirPDF(file){
+  const pdfjsLib = await cargarPdfjs();
+  return pdfjsLib.getDocument({data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, enableXfa: false}).promise;
+}
 function cargarLib(url){
   if (cargados[url]) return cargados[url];
   return cargados[url] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = url; s.onload = res; s.onerror = () => { delete cargados[url]; rej(new Error('No se pudo cargar una librería necesaria. Revisá la conexión a internet (solo hace falta para importar Excel o PDF; los CSV funcionan sin internet).')); }; document.head.appendChild(s); });
@@ -1274,8 +1289,7 @@ function franjasDeTexto(t){
 }
 // --- Lectura de PDF (texto o, si es imagen, OCR) ---
 async function leerPDF(file){
-  await cargarLib(LIBS.pdf); pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
-  const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+  const pdf = await abrirPDF(file);
   let palabras = [], texto = 0;
   for (let n=1; n<=pdf.numPages; n++){
     const pg = await pdf.getPage(n); const vp = pg.getViewport({scale:1}); const tc = await pg.getTextContent();
@@ -2241,8 +2255,7 @@ async function leerDOCX(buf){
 }
 // PDF genérico: arma filas y columnas según la posición del texto
 async function leerPDFGenerico(file, roles){
-  await cargarLib(LIBS.pdf); pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
-  const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+  const pdf = await abrirPDF(file);
   let ws = [], texto = 0;
   for (let n=1; n<=pdf.numPages; n++){ const pg = await pdf.getPage(n); const vp = pg.getViewport({scale:1}); const tc = await pg.getTextContent();
     tc.items.forEach(it => { if (!it.str.trim()) return; texto += it.str.trim().length; ws.push({t:it.str.trim(), x:it.transform[4], y:vp.height-it.transform[5], w:it.width, h:Math.abs(it.transform[3])||10, page:n, W:vp.width}); }); }

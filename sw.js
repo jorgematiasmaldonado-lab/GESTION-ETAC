@@ -2,7 +2,7 @@
    Guarda la app en el dispositivo para que abra sin internet.
    Los archivos propios se buscan primero en internet (para recibir las
    actualizaciones de GitHub) y, si no hay conexión, se usan los guardados. */
-const VERSION = 'etac-personal-v5.2';
+const VERSION = 'etac-personal-v5.3';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './logo-etac.jpg', './logo-jmm.png',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon.png'];
 self.addEventListener('install', e => {
