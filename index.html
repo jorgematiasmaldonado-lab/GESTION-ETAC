@@ -3422,11 +3422,43 @@ function guardiaDeReg(col, o){
   if (col==='capacitaciones' || col==='importaciones') return null;
   const p = o.personaId && persona(o.personaId); return p ? p.guardia : null;
 }
+/* ---------- Resumen para J.A.R.V.I.S. (asistente personal del administrador) ----------
+   Una fila por persona, calculada con las MISMAS funciones de esta app, para que Jarvis
+   responda exactamente lo que se ve acá. Va con la guardia de la persona, así las reglas
+   de la base siguen valiendo (un jefe de guardia solo ve la suya). No incluye DNI,
+   teléfonos ni observaciones. La salud (carpetas, licencias médicas, ART) va en una fila
+   aparte, sin diagnósticos. Si algo falla, la sincronización sigue igual. */
+function resumenJarvis(p){
+  const s = saldo(p.id);
+  const lics = DB.licencias.filter(l => l.personaId===p.id).sort((a,b)=>String(b.periodo).localeCompare(String(a.periodo)));
+  const la = lics[0] ? (() => { const d = licDe(lics[0]); return {periodo:lics[0].periodo, disponibles:(+lics[0].disponibles||0)+d.extra, usados:d.usados, restantes:d.restantes,
+    franjas:lics[0].franjas.filter(f=>f.desde&&f.hasta).map(f=>({desde:f.desde, hasta:f.hasta}))}; })() : null;
+  return { nombre:p.nombre, guardia:p.guardia, cargo:p.cargo||'',
+    horas_min:s.min, francos:{disponibles:s.disp, vencidos:s.vencidos, tomados:s.tomados, obtenidos:s.total,
+      proximo_a_vencer: s.prox ? {tipo:TIPOS_FR[s.prox.tipo]||s.prox.tipo, vence:s.prox.vence} : null},
+    licencia_anual: la };
+}
+function saludJarvis(p){
+  const desde = addD(hoy(), -90);
+  const cs = DB.carpetas.filter(c => c.personaId===p.id && finCarpeta(c) >= desde).sort((a,b)=>a.inicio.localeCompare(b.inicio));
+  return { nombre:p.nombre, guardia:p.guardia,
+    episodios: cs.map(c => ({tipo:etiquetaCarpeta(c), desde:c.inicio, hasta:finCarpeta(c), dias:+c.dias||1, certificado_presentado:!!c.presento, homologacion:c.homo||null})),
+    dias_carrera: diasCarrera(p.id), tope_carrera: topeCarrera() };
+}
+function filasJarvis(out){
+  for (const p of DB.personal.filter(x => x.activo!==false)){
+    try{
+      out['jarvis:'+p.id] = {coleccion:'jarvis_resumen', data:resumenJarvis(p), guardia:p.guardia||null, persona_id:p.id};
+      out['jarvis_salud:'+p.id] = {coleccion:'jarvis_salud', data:saludJarvis(p), guardia:p.guardia||null, persona_id:p.id};
+    } catch(e){ console.warn('Resumen para Jarvis:', e); }
+  }
+}
 function aplanar(db){
   const out = {};
   for (const col of COLS) (db[col]||[]).forEach(o => { out[col+':'+o.id] = {coleccion:col, data:o, guardia:guardiaDeReg(col,o), persona_id: col==='personal' ? o.id : (o.personaId||null)}; });
   for (const [k,v] of Object.entries(db.asistencia||{})){ const pid = k.split('|')[0]; out['asistencia:'+k] = {coleccion:'asistencia', data:{k, ...v}, guardia: persona(pid)?.guardia || null, persona_id: pid}; }
   const {ultimoBackup, ...cfg} = db.config; out['config'] = {coleccion:'config', data:cfg, guardia:null, persona_id:null};
+  if (db === DB) filasJarvis(out);
   return out;
 }
 function hashTxt(s){ let h = 2166136261; for (let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h>>>0).toString(36) + s.length.toString(36); }

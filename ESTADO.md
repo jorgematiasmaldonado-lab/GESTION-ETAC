@@ -14,6 +14,7 @@ Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licenc
 **75 %** · **Fase 5 — Versión 5: francos con vencimiento, licencias y contadores de carrera.**
 
 ## Último trabajo hecho
+- Publica un resumen por persona para Jarvis: horas, francos, licencia anual y, aparte, carpetas médicas y ART, sin diagnósticos.
 - Seguridad: pdf.js pasó de la versión 3.11.174, con una falla grave conocida, a la 6.5.438, y abre los PDF sin permitir que ejecuten código.
 - Estado de gravidez con maternidad y lactancia automáticas.
 - Módulo de Educación física.
