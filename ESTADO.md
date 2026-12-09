@@ -5,7 +5,7 @@
 > Primera versión armada por Claude Code a partir del código y los commits. El porcentaje es una estimación: corregilo si no coincide.
 
 **Autor:** Maldonado Jorge Matias
-**Última actualización:** 01/12/2026
+**Última actualización:** 09/12/2026
 
 ## Descripción
 Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licencias, talleres y más. Funciona sin internet y sincroniza con una base en línea en Supabase.
@@ -14,13 +14,10 @@ Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licenc
 **75 %** · **Fase 5 — Versión 5: francos con vencimiento, licencias y contadores de carrera.**
 
 ## Último trabajo hecho
-- Publica un resumen por persona para Jarvis: horas, francos, licencia anual y, aparte, carpetas médicas y ART, sin diagnósticos.
-- Seguridad: pdf.js pasó de la versión 3.11.174, con una falla grave conocida, a la 6.5.438, y abre los PDF sin permitir que ejecuten código.
-- Estado de gravidez con maternidad y lactancia automáticas.
-- Módulo de Educación física.
-- Buscar y quitar registros duplicados en todos los módulos.
-- Francos por tipo con vencimiento, talleres, artículos y licencia médica o ART.
-- Base en línea con Supabase, usuarios, permisos y sincronización sin conexión.
+- Revisión de los 2 avisos de CodeQL.
+- Las fechas del aviso de nacimiento ahora se muestran solo como texto.
+- El correo guardado en el equipo es a propósito: permite entrar sin señal. Ese aviso se cierra.
+- Versión de la app subida a v5.5, para que los equipos tomen el arreglo.
 
 ## Pendientes
 - [ ] Agregar un README con la descripción del sistema.

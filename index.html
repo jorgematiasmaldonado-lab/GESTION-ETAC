@@ -3090,7 +3090,7 @@ function registrarNacimiento(id){
   <div class="f"><label>Modalidad para la lactancia</label><select id="naM">${ARTS.LACT.modal.map(x=>`<option>${h(x)}</option>`).join('')}</select></div></div>
   <div class="okbox" id="naP"></div>
   <div class="acc"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" onclick="guardarNacimiento('${id}')">Registrar</button></div>`);
-  window.naPrev = () => { const n = val('naF'); if (!n) return; const fm = addD(n, ARTS['55D'].d - 1); $('#naP').innerHTML = `• El estado de gravidez se cierra el <b>${fmt(n)}</b>.<br>• <b>Art. 55 inc. D – Maternidad:</b> del ${fmt(n)} al ${fmt(fm)} (${ARTS['55D'].d} días corridos).<br>• <b>Período de lactancia:</b> del ${fmt(addD(fm,1))} al ${fmt(addD(fm, ARTS.LACT.d))} (${ARTS.LACT.d} días), con la modalidad elegida.`; };
+  window.naPrev = () => { const n = val('naF'); if (!n) return; const fm = addD(n, ARTS['55D'].d - 1); $('#naP').innerHTML = `• El estado de gravidez se cierra el <b>${h(fmt(n))}</b>.<br>• <b>Art. 55 inc. D – Maternidad:</b> del ${h(fmt(n))} al ${h(fmt(fm))} (${ARTS['55D'].d} días corridos).<br>• <b>Período de lactancia:</b> del ${h(fmt(addD(fm,1)))} al ${h(fmt(addD(fm, ARTS.LACT.d)))} (${ARTS.LACT.d} días), con la modalidad elegida.`; };
   naPrev();
 }
 function guardarNacimiento(id){
