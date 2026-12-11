@@ -17,7 +17,8 @@ create table if not exists public.bases (
 );
 
 -- ---------- 2. Perfiles: quién es cada usuario y qué puede hacer ----------
---  rol: admin    = ve, carga, modifica y borra todo
+--  rol: admin       = ve, carga, modifica y borra todo
+--       admguardia  = administrativo de guardia: ve y carga su guardia, no borra
 --       lectura  = solo ve (por ejemplo, jefatura)
 --       guardia  = ve y carga solo lo de su guardia, sin borrar
 create table if not exists public.perfiles (
@@ -25,7 +26,7 @@ create table if not exists public.perfiles (
   email    text not null,
   nombre   text,
   base_id  uuid not null references public.bases (id) on delete cascade,
-  rol      text not null check (rol in ('admin','lectura','guardia')),
+  rol      text not null check (rol in ('admin','lectura','admguardia','guardia')),
   guardia  text check (guardia in ('A','B','C')),
   activo   boolean not null default true,
   creado   timestamptz not null default now()
@@ -36,7 +37,7 @@ create table if not exists public.invitaciones (
   email    text primary key,
   nombre   text,
   base_id  uuid not null references public.bases (id) on delete cascade,
-  rol      text not null check (rol in ('admin','lectura','guardia')),
+  rol      text not null check (rol in ('admin','lectura','admguardia','guardia')),
   guardia  text check (guardia in ('A','B','C')),
   usada    boolean not null default false,
   creada   timestamptz not null default now()
@@ -172,24 +173,31 @@ create policy invitaciones_admin on public.invitaciones for all
   using (mi_rol() = 'admin' and base_id = mi_base())
   with check (mi_rol() = 'admin' and base_id = mi_base());
 
--- Ver: admin y lectura ven toda su base; guardia ve su guardia y los datos generales
+-- Ver: admin y lectura ven toda su base; los roles de guardia ven su guardia y los datos generales
 drop policy if exists registros_ver on public.registros;
 create policy registros_ver on public.registros for select using (
   base_id = mi_base() and (
     mi_rol() in ('admin','lectura')
-    or (mi_rol() = 'guardia' and (guardia is null or guardia = mi_guardia()))
+    or (mi_rol() in ('admguardia','guardia') and (guardia is null or guardia = mi_guardia()))
   ));
--- Cargar: admin todo; guardia solo de su guardia y nunca como borrado
+-- Cargar y modificar: admin todo; el administrativo de guardia solo su guardia, sin borrar
 drop policy if exists registros_cargar on public.registros;
 create policy registros_cargar on public.registros for insert with check (
   base_id = mi_base() and (
     mi_rol() = 'admin'
-    or (mi_rol() = 'guardia' and guardia = mi_guardia() and not borrado)
+    or (mi_rol() = 'admguardia' and guardia = mi_guardia() and not borrado
+        and (coleccion <> 'solicitudes' or data->>'estado' = 'pendiente'))
   ));
 drop policy if exists registros_modificar on public.registros;
 create policy registros_modificar on public.registros for update
-  using (base_id = mi_base() and (mi_rol() = 'admin' or (mi_rol() = 'guardia' and guardia = mi_guardia())))
-  with check (base_id = mi_base() and (mi_rol() = 'admin' or (mi_rol() = 'guardia' and guardia = mi_guardia() and not borrado)));
+  using (base_id = mi_base() and (
+    mi_rol() = 'admin'
+    or (mi_rol() = 'admguardia' and guardia = mi_guardia() and not borrado
+        and (coleccion <> 'solicitudes' or data->>'estado' = 'pendiente'))))
+  with check (base_id = mi_base() and (
+    mi_rol() = 'admin'
+    or (mi_rol() = 'admguardia' and guardia = mi_guardia() and not borrado
+        and (coleccion <> 'solicitudes' or data->>'estado' = 'pendiente'))));
 -- Nadie borra filas de verdad: los borrados se marcan (así se pueden recuperar)
 
 drop policy if exists historial_ver on public.historial;

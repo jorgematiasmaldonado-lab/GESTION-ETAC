@@ -90,3 +90,11 @@ que llegó a la nube.
 
 HISTORIAL: en Supabase → Table Editor → historial se ve quién cambió
 cada dato y cuándo.
+
+------------------------------------------------------------------
+ACTUALIZACIÓN 5.6 · Roles por guardia (ejecutar una sola vez)
+------------------------------------------------------------------
+SQL Editor → New query → pegá todo el archivo 3_roles_por_guardia.sql → RUN.
+Abajo tienen que aparecer 3 reglas: registros_cargar, registros_modificar
+y registros_ver. Desde ese momento se puede dar de alta el rol
+"Administrativo de guardia" desde la sección Usuarios del sistema.

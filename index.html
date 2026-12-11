@@ -3,7 +3,7 @@
   ============================================================
   Sistema de Gestión de Personal – ETAC
   (Equipo Técnico de Acción ante Catástrofes)
-  Versión 5.0 – Noviembre 2026
+  Versión 5.6 – Diciembre 2026
 
   Autor: Maldonado Jorge Matias – JMM Gestiones & Tecnología
   Contacto: WhatsApp 3541 633175 · jorgematiasmaldonado@gmail.com
@@ -191,6 +191,12 @@ body.solo-lectura [onclick*="abrirImport"],body.solo-lectura [onclick*="editar"]
 body.solo-lectura [onclick*="todosPresentes"],body.solo-lectura .grp[data-k$="-form"],body.solo-lectura [onclick*="borrarEjemplos"],body.solo-lectura [onclick*="borrarTodo"],
 body.solo-lectura [onclick*="importarBackup"],body.solo-lectura [onclick*="$('#fbk')"]{display:none!important}
 body.solo-lectura #plan .cel{pointer-events:none}
+body.solo-lectura [onclick*="pegarParte"],body.solo-lectura [onclick*="extender"],body.solo-lectura [onclick*="registrarNacimiento"],body.solo-lectura [onclick*="asignarJefe"],
+body.solo-lectura [onclick*="otorgar"],body.solo-lectura [onclick*="revisarDuplicados"],body.solo-lectura [onclick*="rescate"],body.solo-lectura [onclick*="guardarEval"],body.solo-lectura [onclick*="clTodos"],
+body.solo-lectura [onclick*="resolverSolicitud"]{display:none!important}
+body.adm-guardia [onclick*="abrirImport"],body.adm-guardia [onclick*="importarBackup"],body.adm-guardia [onclick*="$('#fbk')"],body.adm-guardia [onclick*="borrarEjemplos"],body.adm-guardia [onclick*="borrarTodo"],
+body.adm-guardia [onclick*="revisarDuplicados"],body.adm-guardia [onclick*="rescate"],body.adm-guardia [onclick*="otorgarJefatura"],body.adm-guardia .grp[data-k="fra-otg"],body.adm-guardia [onclick*="otorgarEstimulo"],
+body.adm-guardia [onclick*="guardarEval"],body.adm-guardia [onclick*="guardarRefEF"],body.adm-guardia [onclick*="editarCap("],body.adm-guardia [onclick*="borrarCap("]{display:none!important}
 /* ===== Hoja de informe (siempre fondo blanco, como el papel) ===== */
 .prev-wrap{background:#525659;border-radius:10px;padding:24px 10px;overflow:auto}
 [data-theme="dark"] .prev-wrap{background:#05070a}
@@ -377,6 +383,7 @@ function save(){
       DB = migrar((await Store.get(claveDatos())) || baseVacia()); render();
       return toast('Tu usuario es de solo lectura: el cambio no se guardó.', 'e');
     }
+    if (typeof SES !== 'undefined' && SES && esAdmGuardia()){ const r = await controlAdmGuardia(); if (r.cambio) render(); if (r.borrados.length) setTimeout(() => pedirMotivoBorrado(r.borrados), 50); }
     try{ await Store.set(typeof claveDatos==='function' ? claveDatos() : 'data', JSON.parse(JSON.stringify(DB))); }
     catch(e){ return toast('Error al guardar: '+e.message,'e'); }
     if (typeof SES !== 'undefined' && SES){ detectarCambios(); await guardarSync(); estadoSync(); programarSync(); }
@@ -420,7 +427,7 @@ function datosIniciales(){
   const db = {
     version: 1,
     personal: [], asistencia: {}, horas: [], francos: [], licencias: [], capacitaciones: [],
-    carpetas: [], cambios: [], novedades: [], importaciones: [], talleres: [], articulos: [], otorgados: [], clasesEF: [], evalEF: [],
+    carpetas: [], cambios: [], novedades: [], importaciones: [], talleres: [], articulos: [], otorgados: [], clasesEF: [], evalEF: [], solicitudes: [],
     config: {
       institucion: 'ETAC - Equipo Técnico de Acción ante Catástrofes',
       rotacion: { A: '2026-11-02', B: '2026-11-03', C: '2026-11-04' },
@@ -519,13 +526,13 @@ const VISTAS = [
 let vista = 'inicio';
 const UI = { asis: null, horasOrden: 'disp', licTab: 'listado', licPeriodo: null, calMes: null, calG: 'A', capTab: 'lista', imp: null };
 
-function menu(){ $('#menu').innerHTML = VISTAS.map(([k,t]) => `<button class="${k===vista?'act':''}" onclick="ir('${k}')">${t}</button>`).join(''); }
+function menu(){ const np = (DB?.solicitudes||[]).filter(x=>x.estado==='pendiente').length; $('#menu').innerHTML = VISTAS.map(([k,t]) => `<button class="${k===vista?'act':''}" onclick="ir('${k}')">${t}${k==='solicitudes'&&np?` <span class="tag r" style="padding:0 6px">${np}</span>`:''}</button>`).join(''); }
 function ir(v){ vista = v; menu(); render(); window.scrollTo(0,0); }
 function render(){
   $('#nombreInst').textContent = DB.config.institucion;
   bannerBackup();
   const fn = { inicio:vInicio, personal:vPersonal, asistencia:vAsistencia, horas:vHoras, francos:vFrancos, licencias:vLicencias,
-    capacitaciones:vCapacitaciones, talleres:vTalleres, edfisica:vEdFisica, articulos:vArticulos, carpetas:vCarpetas, informes:vInformes, usuarios:vUsuarios, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
+    capacitaciones:vCapacitaciones, talleres:vTalleres, edfisica:vEdFisica, articulos:vArticulos, carpetas:vCarpetas, solicitudes:vSolicitudes, informes:vInformes, usuarios:vUsuarios, novedades:vNovedades, config:vConfig, acerca:vAcerca }[vista];
   $('#main').innerHTML = fn();
   if (vista==='asistencia') initGrilla();
   if (vista==='licencias' && UI.licTab==='importar') initDropzone();
@@ -666,6 +673,7 @@ function vInicio(){
     ${(()=>{ const pv = ps.flatMap(p=>{ const e = estadoFrancos(p.id); return e.vig.filter(c=>c.vence && diffD(t,c.vence)<=15).map(c=>({p,c})); }).sort((a,b)=>a.c.vence.localeCompare(b.c.vence)); return `<div class="stat a"><div class="n">${pv.length}</div><div class="l">Francos que vencen en 15 días</div>${li(pv,x=>`<li>${h(x.p.nombre)}: ${TIPOS_FR[x.c.tipo]} – ${fmt(x.c.vence)}</li>`)}</div>`; })()}
     ${(()=>{ const gr = gravRenovar(ids); return gr.length ? `<div class="stat a"><div class="n">${gr.length}</div><div class="l">Estado de gravidez: renovación próxima</div>${li(gr,c=>`<li>${h(nombreP(c.personaId))}: hasta ${fmt(finCarpeta(c))}</li>`)}</div>` : ''; })()}
     ${(()=>{ const ac = alertasCarrera(ids), ai = artIncapacidad(ids); return ac.length||ai.length ? `<div class="stat r"><div class="n">${ac.length+ai.length}</div><div class="l">Alertas de carrera (${topeCarrera()} días) y ART</div>${li([...ac.map(x=>`${h(x.p.nombre)}: ${x.d}/${topeCarrera()} días`), ...ai.map(x=>`${h(x.p.nombre)}: ART ${x.e.incap?'– incapacidad laboral':'– cumple '+aniosART()+' años el '+fmt(x.e.limite)}`)], x=>`<li>${x}</li>`)}</div>` : ''; })()}
+    ${(()=>{ const sp = (DB.solicitudes||[]).filter(x=>x.estado==='pendiente'); return SES && (esAdmin()||esAdmGuardia()) && sp.length ? `<div class="stat a" style="cursor:pointer" onclick="ir('solicitudes')"><div class="n">${sp.length}</div><div class="l">Solicitudes de borrado pendientes</div>${li(sp,x=>`<li>Guardia ${h(x.guardia)}: ${h(x.items[0]?.desc||'')}${x.items.length>1?' (+'+(x.items.length-1)+')':''}</li>`)}</div>` : ''; })()}
     ${(()=>{ const lp = lmPendientes(ids); return `<div class="stat r"><div class="n">${lp.length}</div><div class="l">Licencias médicas sin homologar (${umbralLM()} días o más)</div>${li(lp,({p,e})=>`<li>${h(p.nombre)}: ${e.dias} días – ${e.homo}</li>`)}</div>`; })()}
   </div>
   <h2>Vista por guardia</h2>
@@ -2091,6 +2099,10 @@ async function borrarNovedad(id){ if (!(await confirmar('¿Eliminar esta novedad
    ===================================================== */
 function vConfig(){
   const c = DB.config;
+  if (typeof SES!=='undefined' && SES && !esAdmin()) return `<h1>Configuración</h1>
+    <div class="card"><h2 style="margin-top:0">Tu usuario</h2><p><b>${h(SES.perfil.nombre||SES.email)}</b> · ${ROLES_USU[SES.perfil.rol]}${SES.perfil.guardia?' – Guardia '+SES.perfil.guardia:''}</p>
+    <p class="muted">${esAdmGuardia()?'Podés ver y cargar datos de tu guardia. Para borrar algo se envía una solicitud a la administración.':soloLectura()?'Podés ver la información, sin modificar nada.':''} La configuración general la maneja la administración.</p>
+    <div class="row"><button class="btn" onclick="panelNube()">☁️ Cuenta y sincronización</button><button class="btn" onclick="exportarBackup()">Descargar copia de lo que veo</button></div></div>`;
   return `<h1>Configuración</h1>
   <div class="card"><h2 style="margin-top:0">Copias de seguridad</h2>
     <p>${typeof SES!=='undefined'&&SES ? 'Los datos están en la nube y también en este equipo. Igual podés descargar una copia completa cuando quieras.' : 'Los datos se guardan solo en este navegador y en esta computadora. Hacé una copia seguido y guardala en un pendrive o en Drive.'} ${c.ultimoBackup?`Última copia: <b>${new Date(c.ultimoBackup).toLocaleString('es-AR')}</b>.`:'<b>Todavía no se hizo ninguna copia.</b>'}</p>
@@ -2176,7 +2188,7 @@ function migrar(d){ const b = datosIniciales(); for (const k of Object.keys(b)) 
    ===================================================== */
 function vAcerca(){
   return `<div class="card acerca"><img src="logo-etac.jpg" alt="ETAC" onerror="logoFallback(this,'ETAC')"><img src="logo-jmm.png" alt="JMM" onerror="logoFallback(this,'JMM')">
-  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 5.0</b> – Noviembre 2026</p>
+  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 5.6</b> – Diciembre 2026</p>
   <p>Autor: <b>Maldonado Jorge Matias – JMM Gestiones &amp; Tecnología</b></p>
   <p><a class="btn p" href="https://wa.me/543541633175" target="_blank" rel="noopener">WhatsApp 3541 633175</a> <a class="btn" href="mailto:jorgematiasmaldonado@gmail.com">jorgematiasmaldonado@gmail.com</a></p>
   <p class="muted">Los datos se guardan únicamente en este navegador. Hacé copias de seguridad desde Configuración.</p></div>`;
@@ -3372,6 +3384,88 @@ function infEFEval(c, ps){
 }
 
 /* =====================================================
+   25. ADMINISTRATIVO DE GUARDIA Y SOLICITUDES DE BORRADO
+   ===================================================== */
+// Antes de guardar, revisa lo que cambió un administrativo de guardia:
+// - lo que es de otra guardia (o general) se deshace;
+// - lo que borró se recupera y se convierte en una solicitud para la administración.
+async function controlAdmGuardia(){
+  const res = {cambio:false, borrados:[]};
+  const prev = await Store.get(claveDatos()); if (!prev) return res;
+  const mg = miGuardia();
+  const A = aplanar(JSON.parse(JSON.stringify(prev))), B = aplanar(JSON.parse(JSON.stringify(DB)));
+  let ajenos = 0;
+  for (const [id, r] of Object.entries(B)){
+    const a = A[id]; const igual = a && JSON.stringify(a.data) === JSON.stringify(r.data);
+    if (igual) continue;
+    if (r.guardia !== mg || (a && a.guardia !== mg)){ ajenos++; res.cambio = true; if (a) aplicarReg({id, data:a.data, borrado:false}); else aplicarReg({id, borrado:true}); }
+    else if (id.startsWith('solicitudes:') && r.data.estado !== 'pendiente'){ res.cambio = true; if (a) aplicarReg({id, data:a.data, borrado:false}); else aplicarReg({id, borrado:true}); }
+  }
+  for (const [id, a] of Object.entries(A)){
+    if (B[id]) continue;
+    res.cambio = true; aplicarReg({id, data:a.data, borrado:false});
+    if (a.guardia === mg && !id.startsWith('solicitudes:')) res.borrados.push({id, col:a.coleccion, data:a.data});
+    else ajenos++;
+  }
+  if (ajenos) toast('Solo podés modificar datos de tu guardia. Ese cambio no se guardó.', 'e');
+  return res;
+}
+function descReg(col, d){
+  const nom = d.personaId ? nombreP(d.personaId) : '';
+  if (col==='asistencia'){ const [pid, f] = String(d.k||'').split('|'); return `Asistencia · ${nombreP(pid)} · ${fmt(f)} · código ${d.cod||'—'}`; }
+  if (col==='personal') return `Ficha de personal · ${d.nombre}`;
+  if (col==='horas') return `Horas extras · ${nom} · ${fmt(d.fecha)} · ${minHM(d.min||0)}`;
+  if (col==='francos') return `Franco · ${nom} · ${fmt(d.fecha)}`;
+  if (col==='carpetas') return `${etiquetaCarpeta(d)} · ${nom} · desde ${fmt(d.inicio)} · ${d.dias} días`;
+  if (col==='articulos') return `${ARTS[d.art]?.n||d.art} · ${nom} · ${d.inicio?fmt(d.inicio):''}`;
+  if (col==='licencias') return `Licencia anual ${d.periodo} · ${nom}`;
+  if (col==='talleres') return `Taller ${d.tema} · ${nom} · ${fmt(d.desde)}`;
+  if (col==='clasesEF') return `Clase de educación física · Guardia ${d.guardia} · ${fmt(d.fecha)}`;
+  if (col==='novedades') return `Novedad · ${fmt(d.fecha)} · ${String(d.texto||'').slice(0,60)}`;
+  return `${NOMBRES_COL[col]||col}${nom?' · '+nom:''}${d.fecha?' · '+fmt(d.fecha):''}`;
+}
+function pedirMotivoBorrado(items){
+  window._solItems = items;
+  const vis = items.filter(it => !String(it.col).startsWith('jarvis'));
+  if (!vis.length) return;
+  modal(`<h2>🛡️ Solicitud de borrado</h2>
+    <p>Tu usuario no puede borrar datos directamente. Lo que quisiste borrar <b>sigue guardado</b>. Si querés que se borre, explicá el motivo y la administración lo va a autorizar o rechazar.</p>
+    <div class="tbl-wrap" style="max-height:220px"><ul style="margin:6px 0">${vis.map(it=>`<li>${h(descReg(it.col, it.data))}</li>`).join('')}</ul></div>
+    <div class="f"><label>Motivo del borrado *</label><textarea id="solMot" placeholder="Ej.: se cargó dos veces por error"></textarea></div>
+    <div class="acc"><button class="btn" onclick="cerrarModal()">No borrar</button><button class="btn p" onclick="enviarSolicitud()">Enviar solicitud</button></div>`);
+}
+function enviarSolicitud(){
+  const mot = val('solMot').trim(); if (mot.length < 5) return alert('Escribí el motivo (al menos unas palabras).');
+  const items = window._solItems.filter(it => !String(it.col).startsWith('jarvis')).map(it => ({id:it.id, col:it.col, desc:descReg(it.col, it.data), data:it.data}));
+  DB.solicitudes.push({id:uid(), guardia:miGuardia(), estado:'pendiente', fecha:new Date().toISOString(), solicitante:SES.perfil.nombre||SES.email, email:SES.email, motivo:mot, items});
+  cerrarModal(); save(); render(); toast('Solicitud enviada a la administración.', 'ok');
+}
+function vSolicitudes(){
+  const ls = DB.solicitudes.filter(x => !F.g || x.guardia===F.g).sort((a,b)=>(a.estado==='pendiente'?0:1)-(b.estado==='pendiente'?0:1) || String(b.fecha).localeCompare(String(a.fecha)));
+  const pend = ls.filter(x=>x.estado==='pendiente');
+  const tag = e => e==='pendiente' ? '<span class="tag a">Pendiente</span>' : e==='autorizada' ? '<span class="tag v">Autorizada – borrado</span>' : '<span class="tag r">Rechazada – se conserva</span>';
+  return `<h1>Solicitudes de borrado</h1>
+  <div class="okbox">${esAdmin() ? 'Los administrativos de guardia no pueden borrar datos: cuando lo intentan, se genera una solicitud con el motivo. Revisala y decidí. Al autorizar, recién ahí se borra (y queda en el historial de la base).' : 'Acá ves las solicitudes de borrado de tu guardia y lo que decidió la administración.'}</div>
+  ${!ls.length ? '<div class="card muted">No hay solicitudes.</div>' : ''}
+  ${ls.map(x=>`<div class="card" style="${x.estado==='pendiente'?'border-left:5px solid #f59e0b':''}">
+    <div class="row" style="justify-content:space-between;align-items:center"><div><b>Guardia ${h(x.guardia||'')}</b> · ${h(x.solicitante||'')} · ${new Date(x.fecha).toLocaleString('es-AR')}</div>${tag(x.estado)}</div>
+    <p style="margin:8px 0"><b>Motivo:</b> ${h(x.motivo)}</p>
+    <ul style="margin:4px 0">${(x.items||[]).map(it=>`<li>${h(it.desc)}</li>`).join('')}</ul>
+    ${x.estado!=='pendiente' ? `<p class="muted" style="margin:6px 0 0">Resolvió ${h(x.resolvio||'')} el ${x.fechaRes?new Date(x.fechaRes).toLocaleString('es-AR'):''}${x.comentario?' · '+h(x.comentario):''}</p>` : ''}
+    ${x.estado==='pendiente' && esAdmin() ? `<div class="row" style="margin-top:8px"><input id="solC_${x.id}" placeholder="Comentario (opcional)" style="flex:1"><button class="btn" onclick="resolverSolicitud('${x.id}',false)">Rechazar</button><button class="btn p" onclick="resolverSolicitud('${x.id}',true)">Autorizar y borrar</button></div>` : ''}
+  </div>`).join('')}`;
+}
+async function resolverSolicitud(id, ok){
+  if (!esAdmin()) return;
+  const x = DB.solicitudes.find(s=>s.id===id); if (!x || x.estado!=='pendiente') return;
+  if (ok && !(await confirmar(`¿Autorizar y borrar ${x.items.length} registro(s)?`))) return;
+  if (ok) x.items.forEach(it => { const i0 = it.id.indexOf(':'); const col = it.id.slice(0,i0), key = it.id.slice(i0+1);
+    if (col==='asistencia') delete DB.asistencia[key]; else if (Array.isArray(DB[col])) DB[col] = DB[col].filter(o=>o.id!==key); });
+  Object.assign(x, {estado: ok?'autorizada':'rechazada', resolvio: SES?.perfil?.nombre || SES?.email || 'Administración', fechaRes:new Date().toISOString(), comentario: val('solC_'+id).trim()});
+  save(); render(); toast(ok ? 'Autorizada: se borró.' : 'Rechazada: el dato se conserva.', 'ok');
+}
+
+/* =====================================================
    21. APLICACIÓN INSTALABLE (celular y computadora)
    ===================================================== */
 let eventoInstalar = null;
@@ -3409,15 +3503,18 @@ let SB = null, SES = null;   // SES = {uid, email, perfil}
 const SYNC = { hashes:{}, outbox:{}, lastPull:null, estado:'local', error:'', enviando:false, trayendo:false };
 const claveDatos = () => SES ? 'data_' + SES.uid : 'data';
 const claveSync  = () => 'sync_' + SES.uid;
-const ROLES_USU = { admin:'Administrador', lectura:'Solo lectura', guardia:'Jefe de guardia' };
+const ROLES_USU = { admin:'Administrador', lectura:'Solo lectura', admguardia:'Administrativo de guardia', guardia:'Jefe de guardia' };
+const ROLES_CON_GUARDIA = ['admguardia','guardia'];
 const esAdmin = () => !SES || SES.perfil?.rol === 'admin';
-const soloLectura = () => !!SES && SES.perfil?.rol !== 'admin';
+const esAdmGuardia = () => !!SES && SES.perfil?.rol === 'admguardia';
+const miGuardia = () => SES?.perfil?.guardia || null;
+const soloLectura = () => !!SES && !['admin','admguardia'].includes(SES.perfil?.rol);
 
 /* ---------- Cada dato del sistema se convierte en una fila ---------- */
-const COLS = ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones','talleres','articulos','otorgados','clasesEF','evalEF'];
+const COLS = ['personal','horas','francos','licencias','capacitaciones','carpetas','cambios','novedades','importaciones','talleres','articulos','otorgados','clasesEF','evalEF','solicitudes'];
 function guardiaDeReg(col, o){
   if (col==='personal') return o.guardia || null;
-  if (col==='novedades' || col==='clasesEF') return o.guardia || null;
+  if (col==='novedades' || col==='clasesEF' || col==='solicitudes') return o.guardia || null;
   if (col==='evalEF') return null;
   if (col==='capacitaciones' || col==='importaciones') return null;
   const p = o.personaId && persona(o.personaId); return p ? p.guardia : null;
@@ -3478,8 +3575,9 @@ function baseVacia(){ const d = datosIniciales(); COLS.forEach(k=>d[k]=[]); d.as
 function detectarCambios(){
   if (!SES) return 0;
   const cur = aplanar(DB); let n = 0;
-  for (const [id, r] of Object.entries(cur)){ const h = hashReg(r); if (SYNC.hashes[id] !== h){ SYNC.outbox[id] = {op:'up', h, ...r}; n++; } else if (SYNC.outbox[id] && SYNC.outbox[id].op==='del') { delete SYNC.outbox[id]; } }
-  for (const id of Object.keys(SYNC.hashes)) if (!cur[id] && !(SYNC.outbox[id]?.op==='del')){ SYNC.outbox[id] = {op:'del', coleccion: id==='config'?'config':id.slice(0,id.indexOf(':'))}; n++; }
+  const ag = esAdmGuardia(), mg = miGuardia();
+  for (const [id, r] of Object.entries(cur)){ if (ag && r.guardia !== mg) continue; const h = hashReg(r); if (SYNC.hashes[id] !== h){ SYNC.outbox[id] = {op:'up', h, ...r}; n++; } else if (SYNC.outbox[id] && SYNC.outbox[id].op==='del') { delete SYNC.outbox[id]; } }
+  for (const id of Object.keys(SYNC.hashes)) if (!ag && !cur[id] && !(SYNC.outbox[id]?.op==='del')){ SYNC.outbox[id] = {op:'del', coleccion: id==='config'?'config':id.slice(0,id.indexOf(':'))}; n++; }
   return n;
 }
 async function guardarSync(){ if (SES) await Store.set(claveSync(), {hashes:SYNC.hashes, outbox:SYNC.outbox, lastPull:SYNC.lastPull}); }
@@ -3562,7 +3660,7 @@ function panelNube(){
     <tr><td><b>Conexión</b></td><td>${navigator.onLine?'Con internet':'Sin internet (los cambios se guardan en el equipo y se envían al volver la conexión)'}</td></tr>
     <tr><td><b>Cambios sin enviar</b></td><td>${pendientes()}</td></tr><tr><td><b>Última actualización</b></td><td>${SYNC.lastPull?new Date(SYNC.lastPull).toLocaleString('es-AR'):'—'}</td></tr></table>
     ${SYNC.error?`<div class="err">${h(SYNC.error)}</div>`:''}
-    ${soloLectura()?`<div class="warn">Tu usuario es de <b>${ROLES_USU[p.rol].toLowerCase()}</b>: podés ver los datos pero no modificarlos.${p.rol==='guardia'?' Los permisos para cargar datos de tu guardia llegan en la próxima actualización.':''}</div>`:''}
+    ${esAdmGuardia()?`<div class="okbox">Sos <b>administrativo/a de la Guardia ${h(p.guardia||'')}</b>: podés ver y cargar datos de tu guardia. Para borrar algo, se envía una solicitud con el motivo y la administración la autoriza.</div>`:''}${soloLectura()?`<div class="warn">Tu usuario es de <b>${ROLES_USU[p.rol].toLowerCase()}</b>: podés ver los datos${p.rol==='guardia'?' de tu guardia':''} pero no modificarlos.</div>`:''}
     <div class="acc"><button class="btn" onclick="cerrarSesion()">Cerrar sesión</button><button class="btn" onclick="cerrarModal()">Cerrar</button><button class="btn p" onclick="cerrarModal();sincronizarAhora()">🔄 Sincronizar ahora</button></div>`);
 }
 
@@ -3670,8 +3768,10 @@ async function baseNuevaVacia(){
 function aplicarRol(){
   document.body.classList.toggle('solo-lectura', soloLectura());
   const p = SES?.perfil;
-  if (p && p.rol === 'guardia' && p.guardia){ F.g = p.guardia; }
+  document.body.classList.toggle('adm-guardia', esAdmGuardia());
+  if (p && ROLES_CON_GUARDIA.includes(p.rol) && p.guardia){ F.g = p.guardia; }
   if (esAdmin() && !VISTAS.some(v=>v[0]==='usuarios')) VISTAS.splice(VISTAS.length-1, 0, ['usuarios','Usuarios']);
+  if ((esAdmin() || esAdmGuardia()) && SES && !VISTAS.some(v=>v[0]==='solicitudes')) VISTAS.splice(VISTAS.findIndex(v=>v[0]==='informes')+1, 0, ['solicitudes','Solicitudes de borrado']);
 }
 let canal = null, pullTimer = null;
 function iniciarTiempoReal(){
@@ -3687,7 +3787,7 @@ window.addEventListener('online', () => { estadoSync(); if (SES){ enviar().then(
 window.addEventListener('offline', estadoSync);
 
 /* ---------- Rescate de los datos locales anteriores a la nube ---------- */
-const NOMBRES_COL = {personal:'personas', horas:'horas extras', francos:'francos', licencias:'licencias', capacitaciones:'capacitaciones', carpetas:'carpetas médicas', cambios:'cambios de guardia', novedades:'novedades', importaciones:'importaciones', talleres:'talleres', articulos:'artículos', otorgados:'francos otorgados', clasesEF:'clases de educación física', evalEF:'evaluaciones de educación física'};
+const NOMBRES_COL = {personal:'personas', horas:'horas extras', francos:'francos', licencias:'licencias', capacitaciones:'capacitaciones', carpetas:'carpetas médicas', cambios:'cambios de guardia', novedades:'novedades', importaciones:'importaciones', talleres:'talleres', articulos:'artículos', otorgados:'francos otorgados', clasesEF:'clases de educación física', evalEF:'evaluaciones de educación física', solicitudes:'solicitudes de borrado', asistencia:'asistencia'};
 function faltantesLocal(viejo){
   const f = {}; let total = 0;
   for (const col of COLS){ const ids = new Set((DB[col]||[]).map(x=>x.id)); f[col] = (viejo[col]||[]).filter(x => x && x.id && !ids.has(x.id)); total += f[col].length; }
@@ -3890,16 +3990,17 @@ function vUsuarios(){
   <div class="card"><h3 style="margin-top:0">Autorizar a una persona</h3>
     <p class="muted">Cargá su correo y el permiso. Después, la persona abre el sistema, toca <b>Crear mi cuenta</b> con ese correo y ya puede ingresar.</p>
     <div class="grid g4"><div class="f"><label>Correo *</label><input id="uE" type="email"></div><div class="f"><label>Nombre</label><input id="uN"></div>
-    <div class="f"><label>Permiso</label><select id="uR" onchange="$('#uGwrap').style.display=this.value==='guardia'?'':'none'">${optR('lectura')}</select></div>
+    <div class="f"><label>Permiso</label><select id="uR" onchange="$('#uGwrap').style.display=ROLES_CON_GUARDIA.includes(this.value)?'':'none'">${optR('lectura')}</select></div>
     <div class="f" id="uGwrap" style="display:none"><label>Guardia</label><select id="uG">${optGu('')}</select></div></div>
     <button class="btn p" onclick="invitar()">Autorizar</button></div>
   <table class="tbl" style="margin-bottom:14px"><tr><th>Permiso</th><th>Qué puede hacer</th></tr>
     <tr><td><b>Administrador</b></td><td>Ve, carga, modifica y borra todo. Administra los usuarios.</td></tr>
-    <tr><td><b>Solo lectura</b></td><td>Ve todos los datos e informes, sin modificar nada (ideal para jefatura).</td></tr>
-    <tr><td><b>Jefe de guardia</b></td><td>Ve solo su guardia. <i>En esta versión solo puede ver; la carga de datos de su guardia llega en la próxima actualización.</i></td></tr></table>
+    <tr><td><b>Solo lectura</b></td><td>Ve todos los datos e informes, sin modificar nada. Pensado para el Jefe y el Subjefe de base.</td></tr>
+    <tr><td><b>Administrativo de guardia</b></td><td>Ve y carga datos <b>solo de su guardia</b>. No puede borrar: envía una solicitud con el motivo y la administración la autoriza o la rechaza.</td></tr>
+    <tr><td><b>Jefe de guardia</b></td><td>Ve solo su guardia, sin modificar ni borrar nada.</td></tr></table>
   ${grupo('usu-act', 'Usuarios con acceso', USU.perfiles.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Correo</th><th>Permiso</th><th>Guardia</th><th>Estado</th><th></th></tr></thead><tbody>
     ${USU.perfiles.map(p=>`<tr><td>${h(p.nombre||'')}</td><td>${h(p.email)}</td><td><select onchange="cambiarPerfil('${p.user_id}',{rol:this.value})" ${p.user_id===SES.uid?'disabled':''}>${optR(p.rol)}</select></td>
-    <td><select onchange="cambiarPerfil('${p.user_id}',{guardia:this.value||null})" ${p.user_id===SES.uid?'disabled':''}>${optGu(p.guardia)}</select></td>
+    <td><select onchange="cambiarPerfil('${p.user_id}',{guardia:this.value||null})" ${p.user_id===SES.uid?'disabled':''}>${optGu(p.guardia)}</select>${ROLES_CON_GUARDIA.includes(p.rol)&&!p.guardia?' <span class="tag r">Falta la guardia</span>':''}</td>
     <td>${p.activo?'<span class="tag v">Activo</span>':'<span class="tag">Desactivado</span>'}</td>
     <td>${p.user_id===SES.uid?'<span class="muted">Vos</span>':`<button class="btn s" onclick="cambiarPerfil('${p.user_id}',{activo:${!p.activo}})">${p.activo?'Desactivar':'Activar'}</button>`}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">${USU.cargando?'Cargando…':'—'}</td></tr>`}</tbody></table></div>`)}
   ${grupo('usu-inv', 'Autorizados que todavía no crearon su cuenta', USU.invitaciones.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Correo</th><th>Nombre</th><th>Permiso</th><th></th></tr></thead><tbody>
@@ -3907,9 +4008,9 @@ function vUsuarios(){
   <p class="muted">Desde Supabase podés ver el historial completo de cambios (tabla <b>historial</b>): quién cambió cada dato y cuándo.</p>`;
 }
 async function invitar(){
-  const email = val('uE').trim().toLowerCase(), rol = val('uR'), guardia = rol==='guardia' ? val('uG') : null;
+  const email = val('uE').trim().toLowerCase(), rol = val('uR'), guardia = ROLES_CON_GUARDIA.includes(rol) ? val('uG') : null;
   if (!/^\S+@\S+\.\S+$/.test(email)) return alert('Escribí un correo válido');
-  if (rol==='guardia' && !guardia) return alert('Elegí la guardia');
+  if (ROLES_CON_GUARDIA.includes(rol) && !guardia) return alert('Elegí la guardia');
   const {error} = await SB.from('invitaciones').upsert({email, nombre:val('uN').trim()||null, base_id:SES.perfil.base_id, rol, guardia, usada:false});
   if (error) return toast(error.message, 'e');
   toast(`${email} autorizado. Ya puede crear su cuenta.`, 'ok'); await cargarUsuarios(); render();
