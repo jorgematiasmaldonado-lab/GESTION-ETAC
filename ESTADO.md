@@ -14,12 +14,11 @@ Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licenc
 **80 %** · **Fase 6 — Roles por guardia y solicitudes de borrado.**
 
 ## Último trabajo hecho
-- Educación física: se agregó el turno tarde, que es opcional.
-- En el turno tarde se cargan solo los que fueron. Los demás no cuentan como ausentes.
-- El porcentaje de asistencia sigue saliendo del turno mañana, que es obligatorio.
-- Los turnos tarde suman en el total, en la valoración y en los informes.
-- El mensaje de WhatsApp detecta el turno por la hora de inicio.
-- Versión de la app subida a v5.7.
+- Educación física: el cambio de guardia ahora se justifica solo.
+- Si la planilla de asistencia dice CG, la clase de su guardia no le cuenta en contra.
+- La clase que hizo en la otra guardia le suma en su estadística.
+- Al cambiar la fecha o la guardia en el formulario, las justificaciones se recalculan.
+- Versión de la app subida a v5.8.
 
 ## Pendientes
 - [ ] Ejecutar en Supabase el archivo 3_roles_por_guardia.sql.

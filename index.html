@@ -3,7 +3,7 @@
   ============================================================
   Sistema de Gestión de Personal – ETAC
   (Equipo Técnico de Acción ante Catástrofes)
-  Versión 5.7 – Diciembre 2026
+  Versión 5.8 – Diciembre 2026
 
   Autor: Maldonado Jorge Matias – JMM Gestiones & Tecnología
   Contacto: WhatsApp 3541 633175 · jorgematiasmaldonado@gmail.com
@@ -2188,7 +2188,7 @@ function migrar(d){ const b = datosIniciales(); for (const k of Object.keys(b)) 
    ===================================================== */
 function vAcerca(){
   return `<div class="card acerca"><img src="logo-etac.jpg" alt="ETAC" onerror="logoFallback(this,'ETAC')"><img src="logo-jmm.png" alt="JMM" onerror="logoFallback(this,'JMM')">
-  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 5.7</b> – Diciembre 2026</p>
+  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 5.8</b> – Diciembre 2026</p>
   <p>Autor: <b>Maldonado Jorge Matias – JMM Gestiones &amp; Tecnología</b></p>
   <p><a class="btn p" href="https://wa.me/543541633175" target="_blank" rel="noopener">WhatsApp 3541 633175</a> <a class="btn" href="mailto:jorgematiasmaldonado@gmail.com">jorgematiasmaldonado@gmail.com</a></p>
   <p class="muted">Los datos se guardan únicamente en este navegador. Hacé copias de seguridad desde Configuración.</p></div>`;
@@ -2539,7 +2539,7 @@ function giValidar(){
       const es = norm(v.estado||''); const mt = norm(v.motivo||'');
       const e = /^(p|presen|asist|si|sí|x|1)/.test(es) ? 'P' : /justif|^j/.test(es) || (mt && !/ausen/.test(es)) ? 'J' : /ausen|^a$|^no|falt|0/.test(es) ? 'A' : (es ? '' : 'P');
       if (!e) mal(`Estado "${h(v.estado)}" no reconocido`);
-      const m = e==='J' ? (MOT_EF.find(x => mt && (norm(x[1]).split(/[\/ ]+/).some(w => w.length>3 && mt.includes(w)) || mt.includes(norm(x[2]).slice(0,5))))?.[0] || (/franc|reuni/.test(mt)?'fra':/licen/.test(mt)?'lic':/medic|art|enferm|carpeta/.test(mt)?'med':/comis|fijo|mant|agua/.test(mt)?'com':/admin/.test(mt)?'adm':/nutri/.test(mt)?'nut':/incend|ceniza|busq/.test(mt)?'inc':/capac|curso|pract/.test(mt)?'cap':'otr')) : '';
+      const m = e==='J' ? (/cambio/.test(mt) ? 'cg' : null) || (MOT_EF.find(x => mt && (norm(x[1]).split(/[\/ ]+/).some(w => w.length>3 && mt.includes(w)) || mt.includes(norm(x[2]).slice(0,5))))?.[0] || (/franc|reuni/.test(mt)?'fra':/licen/.test(mt)?'lic':/medic|art|enferm|carpeta/.test(mt)?'med':/comis|fijo|mant|agua/.test(mt)?'com':/admin/.test(mt)?'adm':/nutri/.test(mt)?'nut':/incend|ceniza|busq/.test(mt)?'inc':/capac|curso|pract/.test(mt)?'cap':'otr')) : '';
       const tu = /tard/.test(norm(v.turno||'')) ? 'T' : 'M';
       if (tu==='T' && e && e!=='P'){ mal('En el turno tarde (opcional) solo se cargan los que fueron'); }
       else if (f && g && e){ it.calc = {fecha:f, guardia:g, turno:tu, e, m, tarde: tu==='M' && e==='P' && siNo(v.tarde), obs:String(v.obs||''), actividad:String(v.actividad||'')};
@@ -3126,6 +3126,7 @@ const MOT_EF = [
   ['lic','Licencias','licencia','#3f3f46'],
   ['med','ART / c. o l. médica / art. 55','c. médica/ART/art. 55','#e53935'],
   ['fra','Francos / reunión','franco/reunión','#f2c500'],
+  ['cg','Cambio de guardia','cambio de guardia','#f97316'],
   ['com','Comisiones / p. fijos / mant. / sin agua','comisión','#00897b'],
   ['adm','Administración','administración','#7e57c2'],
   ['nut','Nutrición','nutrición','#8d6e63'],
@@ -3137,7 +3138,7 @@ const cfgEF = () => ({agente:'', buena:15, inter:11, ...(DB.config.ef||{})});
 function motivoAuto(pid, f){ // justificación que el sistema ya conoce ese día
   const c = celda(pid, f).cod;
   if (!c || c==='P' || c==='PASIVA') return '';
-  if (c==='FC') return 'fra'; if (c==='LA') return 'lic'; if (c==='CAP') return 'cap'; if (c==='—') return '';
+  if (c==='FC') return 'fra'; if (c==='CG') return 'cg'; if (c==='LA') return 'lic'; if (c==='CAP') return 'cap'; if (c==='—') return '';
   if (['CM','ART','EG'].includes(c) || /^55|LACT/.test(c)) return 'med';
   return '';
 }
@@ -3226,11 +3227,12 @@ function editarClase(id, pre){
 function formClase(campo){
   const {cl} = window._cl;
   if (campo){ ['turno','guardia','fecha','actividad','aCargo','hIni','hFin','novIni','novFin'].forEach(k => { const e = $('#cl_'+k); if (e) cl[k] = e.value; }); }
+  if (campo==='g' || campo==='f'){ Object.keys(cl.regs).forEach(k => { if (cl.regs[k].auto) delete cl.regs[k]; }); }
   if (campo==='turno' && esTarde(cl)){ Object.keys(cl.regs).forEach(k => { if (cl.regs[k].e!=='P') delete cl.regs[k]; }); if (cl.hIni==='09:00') cl.hIni = '16:00'; }
   if (esTarde(cl)) return formClaseTarde(cl);
   const ps = listaClase(cl);
   // los que no tienen registro: se completan con lo que el sistema ya sabe
-  if (!esTarde(cl)) ps.forEach(p => { if (!cl.regs[p.id]){ const m = motivoAuto(p.id, cl.fecha); cl.regs[p.id] = m ? {e:'J', m, auto:true} : {e: window._cl.auto ? 'A' : 'A'}; } });
+  if (!esTarde(cl)) ps.forEach(p => { if (!cl.regs[p.id]){ const m = motivoAuto(p.id, cl.fecha); cl.regs[p.id] = m ? {e:'J', m, auto:true} : {e:'A', auto:true}; } });
   const n = {P:0, J:0, A:0}; ps.forEach(p => n[estadoEF(cl,p.id).e]++);
   $('#clForm').innerHTML = `<div class="grid g4">
     <div class="f"><label>Turno</label><select id="cl_turno" onchange="formClase('turno')">${Object.entries(TURNOS_EF).map(([k,x])=>`<option value="${k}" ${k===(cl.turno||'M')?'selected':''}>${x}${k==='T'?' (opcional)':' (obligatorio)'}</option>`).join('')}</select></div>
@@ -3245,7 +3247,7 @@ function formClase(campo){
     <div class="row" style="align-items:center;margin:6px 0"><b>Asistencia:</b> <span class="tag v">${n.P} presentes</span> <span class="tag a">${n.J} justificadas</span> <span class="tag r">${n.A} ausentes</span>${cl.total?` <span class="muted">(el mensaje decía ${cl.total})</span>`:''}
       <button class="btn s" style="margin-left:auto" onclick="clTodos()">Marcar a todos "Presente" (menos los justificados)</button></div>
     <div class="tbl-wrap" style="max-height:46vh"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th>Estado</th><th>Motivo (si está justificada)</th><th>Llegó tarde</th><th>Observación</th></tr></thead><tbody>
-    ${ps.map(p=>{ const r = estadoEF(cl,p.id); const otra = guardiaEn(p,cl.fecha)!==cl.guardia; return `<tr><td>${h(p.nombre)}${otra?` <span class="tag a">G${guardiaEn(p,cl.fecha)}</span>`:''}${r.auto?' <span class="tag c" title="Completado según francos, licencias, carpetas o artículos">auto</span>':''}</td>
+    ${ps.map(p=>{ const r = estadoEF(cl,p.id); const otra = guardiaEn(p,cl.fecha)!==cl.guardia; return `<tr><td>${h(p.nombre)}${otra?` <span class="tag a">G${guardiaEn(p,cl.fecha)}</span>`:''}${r.auto&&r.e==='J'?' <span class="tag c" title="Completado según francos, cambios de guardia, licencias, carpetas o artículos">auto</span>':''}</td>
       <td><select onchange="clSet('${p.id}','e',this.value)">${[['P','Presente'],['J','Justificada'],['A','Ausente']].map(([k,x])=>`<option value="${k}" ${r.e===k?'selected':''}>${x}</option>`).join('')}</select></td>
       <td>${r.e==='J'?`<select onchange="clSet('${p.id}','m',this.value)">${MOT_EF.map(m=>`<option value="${m[0]}" ${r.m===m[0]?'selected':''}>${m[1]}</option>`).join('')}</select>`:''}</td>
       <td style="text-align:center">${r.e==='P'?`<input type="checkbox" ${r.tarde?'checked':''} onchange="clSet('${p.id}','tarde',this.checked)">`:''}</td>
@@ -3295,6 +3297,7 @@ function datEF(ps, d, hh){
     cls.forEach(c => { const reg = c.regs?.[p.id];
       if (esTarde(c)){ if (reg?.e==='P') o.T++; return; } const corresponde = guardiaEn(p, c.fecha)===c.guardia || reg; if (!corresponde) return;
       if (!reg && !p.activo) return;
+      if (reg?.e==='J' && reg.m==='cg'){ o.m.cg = (o.m.cg||0) + 1; return; } // por el cambio la hizo en otra guardia: no cuenta en contra
       o.cl++; const e = reg?.e || 'A'; o[e]++; if (e==='J'){ const k = reg.m || 'otr'; o.m[k] = (o.m[k]||0) + 1; } if (reg?.tarde) o.tarde++; });
     o.pct = o.cl ? Math.round(o.P*100/o.cl) : 0; o.tot = o.P + o.T;
   });
