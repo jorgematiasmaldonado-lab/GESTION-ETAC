@@ -14,12 +14,12 @@ Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licenc
 **80 %** · **Fase 6 — Roles por guardia y solicitudes de borrado.**
 
 ## Último trabajo hecho
-- Nuevo rol: administrativo de guardia. Ve y carga datos solo de su guardia.
-- El administrativo no puede borrar. Envía una solicitud con el motivo.
-- La administradora autoriza o rechaza cada solicitud desde una pantalla nueva.
-- El jefe de guardia ahora solo puede mirar su guardia.
-- Reglas nuevas en la base de datos para los cuatro roles, probadas en una base de prueba.
-- Versión de la app subida a v5.6.
+- Educación física: se agregó el turno tarde, que es opcional.
+- En el turno tarde se cargan solo los que fueron. Los demás no cuentan como ausentes.
+- El porcentaje de asistencia sigue saliendo del turno mañana, que es obligatorio.
+- Los turnos tarde suman en el total, en la valoración y en los informes.
+- El mensaje de WhatsApp detecta el turno por la hora de inicio.
+- Versión de la app subida a v5.7.
 
 ## Pendientes
 - [ ] Ejecutar en Supabase el archivo 3_roles_por_guardia.sql.

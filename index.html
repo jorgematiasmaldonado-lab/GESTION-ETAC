@@ -3,7 +3,7 @@
   ============================================================
   Sistema de Gestión de Personal – ETAC
   (Equipo Técnico de Acción ante Catástrofes)
-  Versión 5.6 – Diciembre 2026
+  Versión 5.7 – Diciembre 2026
 
   Autor: Maldonado Jorge Matias – JMM Gestiones & Tecnología
   Contacto: WhatsApp 3541 633175 · jorgematiasmaldonado@gmail.com
@@ -802,7 +802,7 @@ function ficha(id){
   <div class="grid g3" style="margin-top:8px">
     <div class="stat ${diasCarrera(id)>=topeCarrera()?'r':diasCarrera(id)>=avisoCarrera()?'a':''}"><div class="n">${diasCarrera(id)} / ${topeCarrera()}</div><div class="l">Días de carpeta + licencia médica en toda la carrera${+p.diasMedPrev?` (incluye ${p.diasMedPrev} previos)`:''}</div></div>
     <div class="stat ${episodiosART(id).some(e=>e.incap)?'r':''}"><div class="n">${diasART(id)}</div><div class="l">Días de ART (no tienen límite)${episodiosART(id).some(e=>e.incap)?'<br><b>Incapacidad laboral</b>':''}</div></div>
-    ${(()=>{ const o = datEF([p], y+'-01-01', t).r[id]; return o.cl ? `<div class="stat v"><div class="n">${o.pct} %</div><div class="l">Educación física ${y}: ${o.P} de ${o.cl} clases${o.J?` · ${o.J} justificadas`:''}</div></div>` : ''; })()}
+    ${(()=>{ const o = datEF([p], y+'-01-01', t).r[id]; return o.cl || o.T ? `<div class="stat v"><div class="n">${o.pct} %</div><div class="l">Educación física ${y}: ${o.P} de ${o.cl} clases de mañana${o.J?` · ${o.J} justificadas`:''}${o.T?` · ${o.T} turnos tarde`:''}</div></div>` : ''; })()}
     <div class="stat c"><div class="n">${DB.talleres.filter(t=>t.personaId===id).length}</div><div class="l">Talleres dictados${talleresPorTema(id).length?'<br>'+talleresPorTema(id).map(g=>`${h(g.tema)}: ${g.ts.length}`).join(' · '):''}</div></div>
   </div>
   <h3>Asistencia ${y}</h3><div>${Object.keys(cuenta).length?Object.entries(cuenta).map(([k,v])=>`<span class="tag" style="margin:2px">${h(k)}: ${v}</span>`).join(''):'<span class="muted">Sin registros.</span>'}</div>
@@ -2188,7 +2188,7 @@ function migrar(d){ const b = datosIniciales(); for (const k of Object.keys(b)) 
    ===================================================== */
 function vAcerca(){
   return `<div class="card acerca"><img src="logo-etac.jpg" alt="ETAC" onerror="logoFallback(this,'ETAC')"><img src="logo-jmm.png" alt="JMM" onerror="logoFallback(this,'JMM')">
-  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 5.6</b> – Diciembre 2026</p>
+  <h1>Sistema de Gestión de Personal</h1><p>${h(DB.config.institucion)}</p><p><b>Versión 5.7</b> – Diciembre 2026</p>
   <p>Autor: <b>Maldonado Jorge Matias – JMM Gestiones &amp; Tecnología</b></p>
   <p><a class="btn p" href="https://wa.me/543541633175" target="_blank" rel="noopener">WhatsApp 3541 633175</a> <a class="btn" href="mailto:jorgematiasmaldonado@gmail.com">jorgematiasmaldonado@gmail.com</a></p>
   <p class="muted">Los datos se guardan únicamente en este navegador. Hacé copias de seguridad desde Configuración.</p></div>`;
@@ -2399,8 +2399,8 @@ const IMP = {
     campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo|instruct|dict/],['dni','DNI / Legajo',/dni|legajo|documento/],['tema','Tema / área',/tema|area|taller|curso/],['hasta','Hasta',/hasta|fin|ultima/],['desde','Desde',/desde|inicio|fecha|primera/],['guardias','Cantidad de guardias',/guardias|cantidad/],['obs','Observaciones',/observ/]],
     ver:['nombre','dni','tema','desde','hasta','guardias','obs'], oblig:['nombre','tema','desde'], modelo:[['APELLIDO Y NOMBRE','DNI','TEMA / ÁREA','DESDE','HASTA','CANTIDAD DE GUARDIAS','OBSERVACIONES'],['PEREZ JUAN','30111222','Socorrismo','03/12/2026','06/12/2026','2','']], anchos:[28,12,22,14,14,20,26] },
   edfisica: { titulo:'Educación física (clases)',
-    campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo/],['dni','DNI / Legajo',/dni|legajo|documento/],['fecha','Fecha',/fecha|dia/],['guardia','Guardia',/guardia/],['estado','Estado',/estado|asist|presen/],['motivo','Motivo',/motivo|justif/],['tarde','Llegó tarde',/tarde/],['actividad','Actividad',/actividad/],['obs','Observaciones',/observ/]],
-    ver:['nombre','dni','fecha','guardia','estado','motivo','tarde','actividad','obs'], oblig:['nombre','fecha'], modelo:[['FECHA','GUARDIA','APELLIDO Y NOMBRE','DNI','ESTADO','MOTIVO','LLEGÓ TARDE','ACTIVIDAD','OBSERVACIONES'],['25/11/2026','C','PEREZ JUAN','30111222','Presente','','No','Actividad física',''],['25/11/2026','C','GOMEZ ANA','','Justificada','Franco','','Actividad física','']], anchos:[12,9,28,12,13,24,12,18,26] },
+    campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo/],['dni','DNI / Legajo',/dni|legajo|documento/],['fecha','Fecha',/fecha|dia/],['guardia','Guardia',/guardia/],['turno','Turno',/turno/],['estado','Estado',/estado|asist|presen/],['motivo','Motivo',/motivo|justif/],['tarde','Llegó tarde',/tarde/],['actividad','Actividad',/actividad/],['obs','Observaciones',/observ/]],
+    ver:['nombre','dni','fecha','guardia','turno','estado','motivo','tarde','actividad','obs'], oblig:['nombre','fecha'], modelo:[['FECHA','GUARDIA','TURNO','APELLIDO Y NOMBRE','DNI','ESTADO','MOTIVO','LLEGÓ TARDE','ACTIVIDAD','OBSERVACIONES'],['25/11/2026','C','Mañana','PEREZ JUAN','30111222','Presente','','No','Actividad física',''],['25/11/2026','C','Mañana','GOMEZ ANA','','Justificada','Franco','','Actividad física',''],['25/11/2026','C','Tarde','PEREZ JUAN','30111222','Presente','','','Actividad física','']], anchos:[12,9,10,28,12,13,24,12,18,26] },
   asistencia: { titulo:'Asistencia',
     campos:[['nombre','Apellido y nombre',/apellido|nombre|agente|efectivo/],['dni','DNI / Legajo',/dni|legajo|documento/],['fecha','Fecha',/fecha|dia/],['codigo','Código',/codigo|estado|asistencia|situacion|novedad/],['nota','Nota',/nota|observ/]],
     oblig:['nombre','fecha','codigo'] }
@@ -2540,9 +2540,11 @@ function giValidar(){
       const e = /^(p|presen|asist|si|sí|x|1)/.test(es) ? 'P' : /justif|^j/.test(es) || (mt && !/ausen/.test(es)) ? 'J' : /ausen|^a$|^no|falt|0/.test(es) ? 'A' : (es ? '' : 'P');
       if (!e) mal(`Estado "${h(v.estado)}" no reconocido`);
       const m = e==='J' ? (MOT_EF.find(x => mt && (norm(x[1]).split(/[\/ ]+/).some(w => w.length>3 && mt.includes(w)) || mt.includes(norm(x[2]).slice(0,5))))?.[0] || (/franc|reuni/.test(mt)?'fra':/licen/.test(mt)?'lic':/medic|art|enferm|carpeta/.test(mt)?'med':/comis|fijo|mant|agua/.test(mt)?'com':/admin/.test(mt)?'adm':/nutri/.test(mt)?'nut':/incend|ceniza|busq/.test(mt)?'inc':/capac|curso|pract/.test(mt)?'cap':'otr')) : '';
-      if (f && g && e){ it.calc = {fecha:f, guardia:g, e, m, tarde: e==='P' && siNo(v.tarde), obs:String(v.obs||''), actividad:String(v.actividad||'')};
-        n.unshift(`G${g} ${fmt(f)} · ${e==='P'?'Presente':e==='J'?'Justificada: '+MOT[m].n:'Ausente'}${it.calc.tarde?' (tarde)':''}`);
-        const ex = DB.clasesEF.find(c=>c.guardia===g && c.fecha===f); if (pid && ex?.regs?.[pid]?.e===e){ n[0] = 'Ya está cargado'; col = 'd'; it.dup = true; } }
+      const tu = /tard/.test(norm(v.turno||'')) ? 'T' : 'M';
+      if (tu==='T' && e && e!=='P'){ mal('En el turno tarde (opcional) solo se cargan los que fueron'); }
+      else if (f && g && e){ it.calc = {fecha:f, guardia:g, turno:tu, e, m, tarde: tu==='M' && e==='P' && siNo(v.tarde), obs:String(v.obs||''), actividad:String(v.actividad||'')};
+        n.unshift(`G${g} ${fmt(f)} ${TURNOS_EF[tu].toLowerCase()} · ${e==='P'?'Presente':e==='J'?'Justificada: '+MOT[m].n:'Ausente'}${it.calc.tarde?' (llegó tarde)':''}`);
+        const ex = DB.clasesEF.find(c=>c.guardia===g && c.fecha===f && (c.turno||'M')===tu); if (pid && ex?.regs?.[pid]?.e===e){ n[0] = 'Ya está cargado'; col = 'd'; it.dup = true; } }
     }
     if (mod==='talleres'){
       const de = fechaDe(v.desde), ha = fechaDe(v.hasta) || de, g = num(v.guardias) || 2; it.calc = null;
@@ -2702,8 +2704,8 @@ function giConfirmar(){
     if (mod==='articulos' && it.calc){ const x = it.calc; crear('articulos', {personaId:p.id, art:x.art, sub:x.sub||'', inicio:x.inicio, dias:x.dias, modalidad:x.modalidad||'', familiar:x.familiar||'', nroCert: v.nroCert!=null?String(v.nroCert):'', presento: !!v.nroCert, obs:String(v.obs||'')}); }
     if (mod==='talleres' && it.calc){ crear('talleres', {personaId:p.id, ...it.calc}); }
     if (mod==='edfisica' && it.calc){ const x = it.calc;
-      let cl = DB.clasesEF.find(c=>c.guardia===x.guardia && c.fecha===x.fecha);
-      if (!cl) cl = crear('clasesEF', {guardia:x.guardia, fecha:x.fecha, actividad:x.actividad||'Actividad física', aCargo:'', hIni:'', hFin:'', novIni:'', novFin:'', regs:{}});
+      let cl = DB.clasesEF.find(c=>c.guardia===x.guardia && c.fecha===x.fecha && (c.turno||'M')===x.turno);
+      if (!cl) cl = crear('clasesEF', {turno:x.turno, guardia:x.guardia, fecha:x.fecha, actividad:x.actividad||'Actividad física', aCargo:'', hIni:'', hFin:'', novIni:'', novFin:'', regs:{}});
       else if (!reg.actualizados.some(u=>u.id===cl.id) && !reg.creados.some(u=>u.id===cl.id)) reg.actualizados.push({col:'clasesEF', id:cl.id, prev:JSON.parse(JSON.stringify(cl))});
       cl.regs = cl.regs || {}; cl.regs[p.id] = {e:x.e, ...(x.m?{m:x.m}:{}), ...(x.tarde?{tarde:true}:{}), ...(x.obs?{obs:x.obs}:{})}; }
     if (mod==='carpetas' && it.calc){ const c = crear('carpetas', {personaId:p.id, ...it.calc}); c.clase = claseCarpeta(c); if (c.clase==='CM' && c.dias >= umbralLM()) c.clase = 'LM'; if (c.clase==='LM') c.homo = 'Pendiente'; }
@@ -3145,11 +3147,14 @@ function listaClase(cl){ // personas que corresponden a esa clase
   return [...ids].map(persona).filter(Boolean).sort((a,b)=>a.nombre.localeCompare(b.nombre));
 }
 const estadoEF = (cl, pid) => cl.regs?.[pid] || {e:'A'};
+const esTarde = cl => cl.turno === 'T';
+const TURNOS_EF = {M:'Mañana', T:'Tarde'};
+const COL_T_EF = '#7c3aed';
 
 /* ---------- Lectura del mensaje de WhatsApp ---------- */
 function leerParte(txt){
   const out = {campos:{}, nombres:[]}; let clave = null;
-  const claves = [['guardia',/^guardia\b/],['fecha',/^fecha\b/],['actividad',/^actividad\b/],['novIni',/^novedades? al inicio/],['hIni',/^hora de inicio/],['aCargo',/^a cargo/],['presentes',/^apellido|^presentes/],['total',/^total/],['novFin',/^novedades? al final/],['hFin',/^hora de final|^hora de fin/]];
+  const claves = [['turno',/^turno\b/],['guardia',/^guardia\b/],['fecha',/^fecha\b/],['actividad',/^actividad\b/],['novIni',/^novedades? al inicio/],['hIni',/^hora de inicio/],['aCargo',/^a cargo/],['presentes',/^apellido|^presentes/],['total',/^total/],['novFin',/^novedades? al final/],['hFin',/^hora de final|^hora de fin/]];
   String(txt||'').split(/\r?\n/).forEach(l0 => {
     const l = l0.replace(/[*_~]/g,'').replace(/^[\s🔸🔹•▪️]+/u,'').trim(); if (!l) return;
     const n = norm(l); const k = claves.find(([,re]) => re.test(n));
@@ -3164,6 +3169,8 @@ function leerParte(txt){
   const hh = t => { const m = String(t||'').match(/(\d{1,2})[:.h]?(\d{2})?/); return m ? String(m[1]).padStart(2,'0')+':'+(m[2]||'00') : ''; };
   out.hIni = hh(out.campos.hIni); out.hFin = hh(out.campos.hFin);
   out.total = +(String(out.campos.total||'').match(/\d+/)||[0])[0] || null;
+  const tt = norm((out.campos.turno||'') + ' ' + (out.campos.actividad||''));
+  out.turno = /tarde/.test(tt) || (out.hIni && +out.hIni.slice(0,2) >= 13) ? 'T' : 'M';
   return out;
 }
 function buscarEF(txt, g, f){ // "Reyes I", "De Zotti", "Lopez L" → candidatos
@@ -3189,25 +3196,26 @@ function procesarParte(){
   const ok = filas.filter(f=>f.c.length===1).length;
   modal(`<h2>Parte de actividad – Guardia ${r.guardia} – ${fmt(r.fecha)}</h2>
   <p>${h(r.campos.actividad||'Actividad física')} · A cargo: <b>${h(r.campos.aCargo||'—')}</b> · ${r.hIni||'?'} a ${r.hFin||'?'}</p>
+  <div class="row" style="align-items:center;margin-bottom:8px"><b>Turno:</b><select id="ppTurno">${Object.entries(TURNOS_EF).map(([k,t])=>`<option value="${k}" ${k===r.turno?'selected':''}>${t}${k==='T'?' (opcional)':' (obligatorio)'}</option>`).join('')}</select><span class="muted">Detectado según la hora de inicio.</span></div>
   ${r.total && r.total !== r.nombres.length ? `<div class="warn">El mensaje dice <b>${r.total}</b> efectivos pero la lista tiene <b>${r.nombres.length}</b> nombres.</div>` : ''}
-  ${DB.clasesEF.some(c=>c.guardia===r.guardia && c.fecha===r.fecha) ? `<div class="warn">Ya hay una clase cargada de la Guardia ${r.guardia} el ${fmt(r.fecha)}: se va a actualizar.</div>` : ''}
+  ${DB.clasesEF.some(c=>c.guardia===r.guardia && c.fecha===r.fecha && (c.turno||'M')===r.turno) ? `<div class="warn">Ya hay una clase cargada de la Guardia ${r.guardia} el ${fmt(r.fecha)} en ese turno: se va a actualizar.</div>` : ''}
   <p><b>${ok}</b> de ${filas.length} nombres reconocidos. Revisá los marcados en amarillo.</p>
   <div class="tbl-wrap" style="max-height:48vh"><table class="tbl"><thead><tr><th>En el mensaje</th><th>Persona en el sistema</th></tr></thead><tbody>
   ${filas.map((f,i)=>`<tr style="${f.c.length===1?'':'background:#fef9c3'}"><td>${h(f.t)}${f.c.length===1&&guardiaEn(f.c[0],r.fecha)!==r.guardia?' <span class="tag a">de otra guardia</span>':''}${f.c.length>1?' <span class="tag a">varias coincidencias</span>':''}${!f.c.length?' <span class="tag r">no encontrado</span>':''}</td><td><select id="pp_${i}" style="max-width:340px">${opt(f)}</select></td></tr>`).join('')}</tbody></table></div>
   <div class="acc"><button class="btn" onclick="pegarParte()">Volver</button><button class="btn p" onclick="confirmarParte()">Continuar</button></div>`, 'xl');
 }
 function confirmarParte(){
-  const {r, filas} = window._pp; const regs = {};
+  const {r, filas} = window._pp; const regs = {}; const turno = val('ppTurno') || 'M';
   filas.forEach((f,i) => { const pid = val('pp_'+i); if (pid) regs[pid] = {e:'P'}; });
-  const ex = DB.clasesEF.find(c=>c.guardia===r.guardia && c.fecha===r.fecha);
-  editarClase(ex ? ex.id : null, {guardia:r.guardia, fecha:r.fecha, actividad:r.campos.actividad||'Actividad física', aCargo:r.campos.aCargo||'', hIni:r.hIni, hFin:r.hFin, novIni:r.campos.novIni||'', novFin:r.campos.novFin||'', total:r.total, regsP:regs});
+  const ex = DB.clasesEF.find(c=>c.guardia===r.guardia && c.fecha===r.fecha && (c.turno||'M')===turno);
+  editarClase(ex ? ex.id : null, {turno, guardia:r.guardia, fecha:r.fecha, actividad:r.campos.actividad||'Actividad física', aCargo:r.campos.aCargo||'', hIni:r.hIni, hFin:r.hFin, novIni:r.campos.novIni||'', novFin:r.campos.novFin||'', total:r.total, regsP:regs});
 }
 
 /* ---------- Carga / edición de una clase ---------- */
 function editarClase(id, pre){
   const ex = id ? DB.clasesEF.find(c=>c.id===id) : null;
   const t = hoy();
-  const cl = JSON.parse(JSON.stringify(ex || {guardia: F.g || guardiaDelDia(t) || 'A', fecha:t, actividad:'Actividad física', aCargo:'', hIni:'09:00', hFin:'', novIni:'', novFin:'', regs:{}}));
+  const cl = JSON.parse(JSON.stringify(ex || {turno:'M', guardia: F.g || guardiaDelDia(t) || 'A', fecha:t, actividad:'Actividad física', aCargo:'', hIni:'09:00', hFin:'', novIni:'', novFin:'', regs:{}}));
   if (pre){ Object.assign(cl, {...pre, regs: cl.regs||{}}); delete cl.regsP;
     if (pre.regsP){ Object.keys(cl.regs).forEach(k => { if (cl.regs[k].e==='P' && !pre.regsP[k]) delete cl.regs[k]; }); Object.assign(cl.regs, Object.fromEntries(Object.entries(pre.regsP).map(([k,v])=>[k, {...(cl.regs[k]||{}), ...v}]))); } }
   window._cl = {id: id||'', cl, auto: !ex || !!pre};
@@ -3217,19 +3225,22 @@ function editarClase(id, pre){
 }
 function formClase(campo){
   const {cl} = window._cl;
-  if (campo){ ['guardia','fecha','actividad','aCargo','hIni','hFin','novIni','novFin'].forEach(k => { const e = $('#cl_'+k); if (e) cl[k] = e.value; }); }
+  if (campo){ ['turno','guardia','fecha','actividad','aCargo','hIni','hFin','novIni','novFin'].forEach(k => { const e = $('#cl_'+k); if (e) cl[k] = e.value; }); }
+  if (campo==='turno' && esTarde(cl)){ Object.keys(cl.regs).forEach(k => { if (cl.regs[k].e!=='P') delete cl.regs[k]; }); if (cl.hIni==='09:00') cl.hIni = '16:00'; }
+  if (esTarde(cl)) return formClaseTarde(cl);
   const ps = listaClase(cl);
   // los que no tienen registro: se completan con lo que el sistema ya sabe
-  ps.forEach(p => { if (!cl.regs[p.id]){ const m = motivoAuto(p.id, cl.fecha); cl.regs[p.id] = m ? {e:'J', m, auto:true} : {e: window._cl.auto ? 'A' : 'A'}; } });
+  if (!esTarde(cl)) ps.forEach(p => { if (!cl.regs[p.id]){ const m = motivoAuto(p.id, cl.fecha); cl.regs[p.id] = m ? {e:'J', m, auto:true} : {e: window._cl.auto ? 'A' : 'A'}; } });
   const n = {P:0, J:0, A:0}; ps.forEach(p => n[estadoEF(cl,p.id).e]++);
   $('#clForm').innerHTML = `<div class="grid g4">
+    <div class="f"><label>Turno</label><select id="cl_turno" onchange="formClase('turno')">${Object.entries(TURNOS_EF).map(([k,x])=>`<option value="${k}" ${k===(cl.turno||'M')?'selected':''}>${x}${k==='T'?' (opcional)':' (obligatorio)'}</option>`).join('')}</select></div>
     <div class="f"><label>Guardia</label><select id="cl_guardia" onchange="formClase('g')">${optG(cl.guardia)}</select></div>
     <div class="f"><label>Fecha</label><input type="date" id="cl_fecha" value="${cl.fecha}" onchange="formClase('f')"></div>
     <div class="f"><label>Actividad</label><input id="cl_actividad" value="${h(cl.actividad||'')}"></div>
     <div class="f"><label>A cargo</label><input id="cl_aCargo" value="${h(cl.aCargo||'')}"></div>
     <div class="f"><label>Hora de inicio</label><input type="time" id="cl_hIni" value="${h(cl.hIni||'')}"></div>
     <div class="f"><label>Hora de finalización</label><input type="time" id="cl_hFin" value="${h(cl.hFin||'')}"></div>
-    <div class="f" style="grid-column:span 2"><label>Novedades al inicio</label><input id="cl_novIni" value="${h(cl.novIni||'')}"></div>
+    <div class="f"><label>Novedades al inicio</label><input id="cl_novIni" value="${h(cl.novIni||'')}"></div>
     <div class="f" style="grid-column:span 4"><label>Novedades al finalizar</label><input id="cl_novFin" value="${h(cl.novFin||'')}"></div></div>
     <div class="row" style="align-items:center;margin:6px 0"><b>Asistencia:</b> <span class="tag v">${n.P} presentes</span> <span class="tag a">${n.J} justificadas</span> <span class="tag r">${n.A} ausentes</span>${cl.total?` <span class="muted">(el mensaje decía ${cl.total})</span>`:''}
       <button class="btn s" style="margin-left:auto" onclick="clTodos()">Marcar a todos "Presente" (menos los justificados)</button></div>
@@ -3241,18 +3252,37 @@ function formClase(campo){
       <td><input style="width:100%" value="${h(r.obs||'')}" onchange="clSet('${p.id}','obs',this.value)"></td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No hay personal en esa guardia.</td></tr>'}</tbody></table></div>
     <div class="row" style="margin-top:6px"><span class="muted">Agregar a alguien de otra guardia:</span><select id="clOtro"><option value="">Elegir…</option>${activos().filter(p=>!ps.includes(p)).map(p=>`<option value="${p.id}">${h(p.nombre)} (G${p.guardia})</option>`).join('')}</select><button class="btn s" onclick="if(val('clOtro')){clSet(val('clOtro'),'e','P')}">Agregar como presente</button></div>`;
 }
+function formClaseTarde(cl){
+  const ps = listaClase(cl); const n = ps.filter(p => cl.regs[p.id]?.e==='P').length;
+  $('#clForm').innerHTML = `<div class="grid g4">
+    <div class="f"><label>Turno</label><select id="cl_turno" onchange="formClase('turno')">${Object.entries(TURNOS_EF).map(([k,x])=>`<option value="${k}" ${k===cl.turno?'selected':''}>${x}${k==='T'?' (opcional)':' (obligatorio)'}</option>`).join('')}</select></div>
+    <div class="f"><label>Guardia</label><select id="cl_guardia" onchange="formClase('g')">${optG(cl.guardia)}</select></div>
+    <div class="f"><label>Fecha</label><input type="date" id="cl_fecha" value="${cl.fecha}" onchange="formClase('f')"></div>
+    <div class="f"><label>Actividad</label><input id="cl_actividad" value="${h(cl.actividad||'')}"></div>
+    <div class="f"><label>A cargo</label><input id="cl_aCargo" value="${h(cl.aCargo||'')}"></div>
+    <div class="f"><label>Hora de inicio</label><input type="time" id="cl_hIni" value="${h(cl.hIni||'')}"></div>
+    <div class="f"><label>Hora de finalización</label><input type="time" id="cl_hFin" value="${h(cl.hFin||'')}"></div>
+    <div class="f"><label>Novedades al inicio</label><input id="cl_novIni" value="${h(cl.novIni||'')}"></div>
+    <div class="f" style="grid-column:span 4"><label>Novedades al finalizar</label><input id="cl_novFin" value="${h(cl.novFin||'')}"></div></div>
+    <div class="okbox" style="margin:6px 0">Turno tarde <b>opcional</b>: tildá solo a los que fueron. Los demás no cuentan como ausentes. <b>${n} fueron.</b></div>
+    <div class="tbl-wrap" style="max-height:46vh"><table class="tbl"><thead><tr><th style="width:60px">Fue</th><th>Apellido y nombre</th><th>Observación</th></tr></thead><tbody>
+    ${ps.map(p=>{ const r = cl.regs[p.id]; const otra = guardiaEn(p,cl.fecha)!==cl.guardia; return `<tr><td style="text-align:center"><input type="checkbox" ${r?.e==='P'?'checked':''} onchange="clSetT('${p.id}',this.checked)"></td><td>${h(p.nombre)}${otra?` <span class="tag a">G${guardiaEn(p,cl.fecha)}</span>`:''}</td><td>${r?.e==='P'?`<input style="width:100%" value="${h(r.obs||'')}" onchange="clSet('${p.id}','obs',this.value)">`:''}</td></tr>`; }).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:6px"><span class="muted">Agregar a alguien de otra guardia:</span><select id="clOtro"><option value="">Elegir…</option>${activos().filter(p=>!ps.includes(p)).map(p=>`<option value="${p.id}">${h(p.nombre)} (G${p.guardia})</option>`).join('')}</select><button class="btn s" onclick="if(val('clOtro')){clSetT(val('clOtro'),true)}">Agregar</button></div>`;
+}
+function clSetT(pid, si){ const {cl} = window._cl; formClase('x'); if (si) cl.regs[pid] = {...(cl.regs[pid]||{}), e:'P'}; else delete cl.regs[pid]; formClase(); }
 function clSet(pid, k, v){ const r = window._cl.cl.regs[pid] = window._cl.cl.regs[pid] || {e:'A'}; r[k] = v; delete r.auto; if (k==='e' && v==='J' && !r.m) r.m = motivoAuto(pid, window._cl.cl.fecha) || 'otr'; if (k==='e' && v!=='P') delete r.tarde; formClase('x'); }
 function clTodos(){ const {cl} = window._cl; formClase('x'); listaClase(cl).forEach(p => { const r = cl.regs[p.id]; if (!r || r.e==='A') cl.regs[p.id] = {e:'P'}; }); formClase(); }
 function guardarClase(){
   formClase('x'); const {id, cl} = window._cl;
   if (!cl.fecha || !cl.guardia) return alert('Falta la guardia o la fecha');
-  const otra = DB.clasesEF.find(c => c.guardia===cl.guardia && c.fecha===cl.fecha && c.id!==id);
-  if (otra) return alert(`Ya hay una clase de la Guardia ${cl.guardia} el ${fmt(cl.fecha)}. Abrila desde la lista para editarla.`);
-  Object.keys(cl.regs).forEach(k => { if (!persona(k)) delete cl.regs[k]; });
+  cl.turno = cl.turno || 'M';
+  const otra = DB.clasesEF.find(c => c.guardia===cl.guardia && c.fecha===cl.fecha && (c.turno||'M')===cl.turno && c.id!==id);
+  if (otra) return alert(`Ya hay una clase de la Guardia ${cl.guardia} el ${fmt(cl.fecha)} en el turno ${TURNOS_EF[cl.turno].toLowerCase()}. Abrila desde la lista para editarla.`);
+  Object.keys(cl.regs).forEach(k => { if (!persona(k) || (esTarde(cl) && cl.regs[k].e!=='P')) delete cl.regs[k]; });
   delete cl.total;
   if (id){ const i = DB.clasesEF.findIndex(c=>c.id===id); DB.clasesEF[i] = {...cl, id}; } else DB.clasesEF.push({...cl, id: uid()});
   const n = Object.values(cl.regs).filter(r=>r.e==='P').length;
-  save(); cerrarModal(); render(); toast(`Clase guardada: Guardia ${cl.guardia}, ${fmt(cl.fecha)} – ${n} presentes.`, 'ok');
+  save(); cerrarModal(); render(); toast(`Clase guardada: Guardia ${cl.guardia}, ${fmt(cl.fecha)}, turno ${TURNOS_EF[cl.turno].toLowerCase()} – ${n} presentes.`, 'ok');
 }
 async function borrarClase(id){ if (!(await confirmar('¿Eliminar esta clase?'))) return; DB.clasesEF = DB.clasesEF.filter(c=>c.id!==id); save(); cerrarModal(); render(); }
 
@@ -3261,16 +3291,17 @@ function datEF(ps, d, hh){
   const cls = DB.clasesEF.filter(c => c.fecha >= d && c.fecha <= hh);
   const r = {};
   ps.forEach(p => {
-    const o = r[p.id] = {cl:0, P:0, J:0, A:0, tarde:0, m:{}};
-    cls.forEach(c => { const reg = c.regs?.[p.id]; const corresponde = guardiaEn(p, c.fecha)===c.guardia || reg; if (!corresponde) return;
+    const o = r[p.id] = {cl:0, P:0, J:0, A:0, tarde:0, T:0, m:{}};
+    cls.forEach(c => { const reg = c.regs?.[p.id];
+      if (esTarde(c)){ if (reg?.e==='P') o.T++; return; } const corresponde = guardiaEn(p, c.fecha)===c.guardia || reg; if (!corresponde) return;
       if (!reg && !p.activo) return;
       o.cl++; const e = reg?.e || 'A'; o[e]++; if (e==='J'){ const k = reg.m || 'otr'; o.m[k] = (o.m[k]||0) + 1; } if (reg?.tarde) o.tarde++; });
-    o.pct = o.cl ? Math.round(o.P*100/o.cl) : 0;
+    o.pct = o.cl ? Math.round(o.P*100/o.cl) : 0; o.tot = o.P + o.T;
   });
-  const porG = {}; GUARDIAS.forEach(g => porG[g] = cls.filter(c=>c.guardia===g).length);
-  return {cls, r, porG};
+  const porG = {}, porGT = {}; GUARDIAS.forEach(g => { porG[g] = cls.filter(c=>c.guardia===g && !esTarde(c)).length; porGT[g] = cls.filter(c=>c.guardia===g && esTarde(c)).length; });
+  return {cls, r, porG, porGT};
 }
-function valoracionEF(o){ const k = cfgEF(); if (!o.cl) return {t:'Sin clases', c:''}; if (o.J >= o.cl) return {t:'Sin valorar (todo justificado)', c:''}; return o.P >= k.buena ? {t:'Buena', c:'#d9ead3'} : o.P >= k.inter ? {t:'Intermedia', c:'#fff2cc'} : {t:'Baja', c:'#fce5cd'}; }
+function valoracionEF(o){ const k = cfgEF(); const n = o.P + (o.T||0); if (!o.cl && !o.T) return {t:'Sin clases', c:''}; if (o.J >= o.cl && !o.T) return {t:'Sin valorar (todo justificado)', c:''}; return n >= k.buena ? {t:'Buena', c:'#d9ead3'} : n >= k.inter ? {t:'Intermedia', c:'#fff2cc'} : {t:'Baja', c:'#fce5cd'}; }
 const justTxt = o => Object.entries(o.m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${v} ${MOT[k]?.c||k}`).join(', ');
 const idEval = (d, hh) => d + '_' + hh;
 function evalDe(d, hh){ return DB.evalEF.find(e => e.id===idEval(d,hh)) || null; }
@@ -3279,16 +3310,16 @@ function evalDe(d, hh){ return DB.evalEF.find(e => e.id===idEval(d,hh)) || null;
 function vEdFisica(){
   const t = hoy(); if (!UI.ef) UI.ef = {desde: t.slice(0,8)+'01', hasta: t, tab:'clases'};
   const {desde, hasta, tab} = UI.ef; const ps = activos().filter(pasa);
-  const {cls, r, porG} = datEF(ps, desde, hasta);
+  const {cls, r, porG, porGT} = datEF(ps, desde, hasta);
   let cuerpo = '';
   if (tab==='clases'){
-    const lista = cls.filter(c => !F.g || c.guardia===F.g).sort((a,b)=>b.fecha.localeCompare(a.fecha) || a.guardia.localeCompare(b.guardia));
-    cuerpo = gsVisibles().map(g => { const arr = lista.filter(c=>c.guardia===g); return grupo('ef-'+g, tituloG(g), arr.length+' clases', `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Actividad</th><th>A cargo</th><th>Horario</th><th class="num">Presentes</th><th class="num">Justif.</th><th class="num">Ausentes</th><th>Novedades</th><th class="noprint"></th></tr></thead><tbody>
-      ${arr.map(c=>{ const ls = listaClase(c); const k = {P:0,J:0,A:0}; ls.forEach(p=>k[estadoEF(c,p.id).e]++); return `<tr><td>${fmt(c.fecha)}</td><td>${h(c.actividad||'')}</td><td>${h(c.aCargo||'')}</td><td>${h(c.hIni||'')}${c.hFin?' a '+h(c.hFin):''}</td><td class="num"><b>${k.P}</b></td><td class="num">${k.J||''}</td><td class="num">${k.A||''}</td><td style="font-size:13px">${h([c.novIni,c.novFin].filter(Boolean).join(' · '))}</td><td class="noprint"><button class="btn s" onclick="editarClase('${c.id}')">Abrir</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Sin clases en el período.</td></tr>'}</tbody></table></div>`); }).join('');
+    const lista = cls.filter(c => !F.g || c.guardia===F.g).sort((a,b)=>b.fecha.localeCompare(a.fecha) || (a.turno||'M').localeCompare(b.turno||'M'));
+    cuerpo = gsVisibles().map(g => { const arr = lista.filter(c=>c.guardia===g); return grupo('ef-'+g, tituloG(g), `${porG[g]} mañana · ${porGT[g]} tarde`, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Turno</th><th>Actividad</th><th>A cargo</th><th>Horario</th><th class="num">Presentes</th><th class="num">Justif.</th><th class="num">Ausentes</th><th>Novedades</th><th class="noprint"></th></tr></thead><tbody>
+      ${arr.map(c=>{ const ls = listaClase(c); const k = {P:0,J:0,A:0}; if (esTarde(c)) k.P = Object.values(c.regs||{}).filter(x=>x.e==='P').length; else ls.forEach(p=>k[estadoEF(c,p.id).e]++); return `<tr><td>${fmt(c.fecha)}</td><td>${esTarde(c)?'<span class="tag" style="background:#ede9fe;color:#5b21b6">Tarde</span>':'Mañana'}</td><td>${h(c.actividad||'')}</td><td>${h(c.aCargo||'')}</td><td>${h(c.hIni||'')}${c.hFin?' a '+h(c.hFin):''}</td><td class="num"><b>${k.P}</b></td><td class="num">${esTarde(c)?'—':k.J||''}</td><td class="num">${esTarde(c)?'—':k.A||''}</td><td style="font-size:13px">${h([c.novIni,c.novFin].filter(Boolean).join(' · '))}</td><td class="noprint"><button class="btn s" onclick="editarClase('${c.id}')">Abrir</button></td></tr>`; }).join('') || '<tr><td colspan="10" class="muted">Sin clases en el período.</td></tr>'}</tbody></table></div>`); }).join('');
   } else if (tab==='resumen'){
     cuerpo = gsVisibles().map(g => { const arr = ps.filter(p=>p.guardia===g); const mots = MOT_EF.filter(m => arr.some(p => r[p.id].m[m[0]]));
-      return grupo('efr-'+g, `${tituloG(g)} – ${porG[g]} clases`, arr.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th class="num">Clases</th><th class="num">Presentes</th><th class="num">%</th>${mots.map(m=>`<th class="num" title="${m[1]}" style="font-size:12px">Justif.: ${m[2]}</th>`).join('')}<th class="num">Ausentes</th><th class="num">Tarde</th><th>Valoración</th></tr></thead><tbody>
-      ${arr.map(p=>{ const o = r[p.id]; const v = valoracionEF(o); return `<tr><td style="white-space:nowrap"><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button></td><td class="num">${o.cl}</td><td class="num"><b>${o.P}</b></td><td class="num" style="white-space:nowrap">${o.cl?o.pct+' %':''}</td>${mots.map(m=>`<td class="num">${o.m[m[0]]||''}</td>`).join('')}<td class="num">${o.A||''}</td><td class="num">${o.tarde||''}</td><td><span class="tag" style="background:${v.c||'#eee'};color:#222">${v.t}</span></td></tr>`; }).join('')}</tbody></table></div>`); }).join('');
+      return grupo('efr-'+g, `${tituloG(g)} – ${porG[g]} clases de mañana · ${porGT[g]} de tarde`, arr.length, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Apellido y nombre</th><th class="num">Clases mañana</th><th class="num">Presentes</th><th class="num">%</th>${mots.map(m=>`<th class="num" title="${m[1]}" style="font-size:12px">Justif.: ${m[2]}</th>`).join('')}<th class="num">Ausentes</th><th class="num">Llegó tarde</th><th class="num">Turnos tarde</th><th class="num">Total</th><th>Valoración</th></tr></thead><tbody>
+      ${arr.map(p=>{ const o = r[p.id]; const v = valoracionEF(o); return `<tr><td style="white-space:nowrap"><button class="btn lnk" onclick="ficha('${p.id}')">${h(p.nombre)}</button></td><td class="num">${o.cl}</td><td class="num"><b>${o.P}</b></td><td class="num" style="white-space:nowrap">${o.cl?o.pct+' %':''}</td>${mots.map(m=>`<td class="num">${o.m[m[0]]||''}</td>`).join('')}<td class="num">${o.A||''}</td><td class="num">${o.tarde||''}</td><td class="num">${o.T?`<b style="color:${COL_T_EF}">${o.T}</b>`:''}</td><td class="num"><b>${o.tot}</b></td><td><span class="tag" style="background:${v.c||'#eee'};color:#222">${v.t}</span></td></tr>`; }).join('')}</tbody></table></div>`); }).join('');
   } else {
     const ev = evalDe(desde, hasta) || {}; const k = cfgEF(); const obs = ev.obs || {};
     cuerpo = `<div class="card"><h3 style="margin-top:0">Informe evaluativo del período ${fmt(desde)} al ${fmt(hasta)}</h3>
@@ -3298,16 +3329,16 @@ function vEdFisica(){
       <div class="f"><label>Observaciones generales</label><textarea id="ev_general">${h(ev.general||'')}</textarea></div>
       <div class="grid g3">${GUARDIAS.map(g=>`<div class="f"><label>Guardia ${g}</label><textarea id="ev_g${g}">${h(ev['g'+g]||'')}</textarea></div>`).join('')}</div>
       <div class="grid g2"><div class="f"><label>Aspectos a reforzar (uno por renglón)</label><textarea id="ev_reforzar">${h(ev.reforzar||'')}</textarea></div><div class="f"><label>Conclusión</label><textarea id="ev_conclusion">${h(ev.conclusion||'')}</textarea></div></div></div>
-      ${gsVisibles().map(g=>{ const arr = ps.filter(p=>p.guardia===g); return grupo('efe-'+g, tituloG(g)+' – observación por persona', arr.length, `<div class="pad">${arr.map(p=>{ const o = r[p.id], v = valoracionEF(o); return `<div class="lst-item" style="gap:10px"><span style="min-width:230px"><b>${h(p.nombre)}</b> <span class="muted">${o.P}/${o.cl}</span> <span class="tag" style="background:${v.c||'#eee'};color:#222">${v.t}</span></span><input class="evObs" data-p="${p.id}" style="flex:1" value="${h(obs[p.id]||'')}" placeholder="Ej.: Mantiene su rendimiento"></div>`; }).join('')}</div>`); }).join('')}
+      ${gsVisibles().map(g=>{ const arr = ps.filter(p=>p.guardia===g); return grupo('efe-'+g, tituloG(g)+' – observación por persona', arr.length, `<div class="pad">${arr.map(p=>{ const o = r[p.id], v = valoracionEF(o); return `<div class="lst-item" style="gap:10px"><span style="min-width:230px"><b>${h(p.nombre)}</b> <span class="muted">${o.P}/${o.cl}${o.T?` + ${o.T} tarde`:''}</span> <span class="tag" style="background:${v.c||'#eee'};color:#222">${v.t}</span></span><input class="evObs" data-p="${p.id}" style="flex:1" value="${h(obs[p.id]||'')}" placeholder="Ej.: Mantiene su rendimiento"></div>`; }).join('')}</div>`); }).join('')}
       <div class="row noprint" style="margin-top:10px"><button class="btn p" onclick="guardarEval()">Guardar evaluación</button><button class="btn d" onclick="guardarEval(true)">Guardar y ver el informe evaluativo</button></div>
       <div class="card"><h3 style="margin-top:0">Referencia de asistencia</h3><div class="row"><div class="f"><label>Buena desde (clases)</label><input type="number" id="ev_b" value="${k.buena}" style="width:90px"></div><div class="f"><label>Intermedia desde (clases)</label><input type="number" id="ev_i" value="${k.inter}" style="width:90px"></div><button class="btn" onclick="guardarRefEF()">Guardar</button></div>
-      <p class="muted" style="margin:0">Hoy: Buena ${k.buena} o más · Intermedia ${k.inter} a ${k.buena-1} · Baja 0 a ${k.inter-1} clases presentes. Si todas las clases están justificadas, no se valora.</p></div>`;
+      <p class="muted" style="margin:0">Hoy: Buena ${k.buena} o más · Intermedia ${k.inter} a ${k.buena-1} · Baja 0 a ${k.inter-1} clases presentes (turno mañana + turnos tarde). Si todas las clases están justificadas y no fue a la tarde, no se valora.</p></div>`;
   }
   return `<h1>Educación física</h1>
   ${barra('edfisica', `<div><label>Desde</label><input type="date" value="${desde}" onchange="UI.ef.desde=this.value;render()"></div><div><label>Hasta</label><input type="date" value="${hasta}" onchange="UI.ef.hasta=this.value;render()"></div>
     <div><label>&nbsp;</label><button class="btn" onclick="efMes(-1)">◀ Mes</button> <button class="btn" onclick="efMes(1)">Mes ▶</button></div>`)}
   <div class="row noprint" style="margin-bottom:10px"><button class="btn p" onclick="pegarParte()">📋 Pegar mensaje de WhatsApp</button><button class="btn p" onclick="editarClase()">+ Cargar clase</button>${btnImport('edfisica')}<button class="btn" onclick="imprimir()">Imprimir</button></div>
-  <div class="grid g4">${GUARDIAS.filter(g=>!F.g||g===F.g).map(g=>{ const pg = ps.filter(p=>p.guardia===g); const P = pg.reduce((n,p)=>n+r[p.id].P,0), C = pg.reduce((n,p)=>n+r[p.id].cl,0); return `<div class="stat"><div class="n">${C?Math.round(P*100/C):0} %</div><div class="l">Asistencia Guardia ${g} · ${porG[g]} clases</div></div>`; }).join('')}</div>
+  <div class="grid g4">${GUARDIAS.filter(g=>!F.g||g===F.g).map(g=>{ const pg = ps.filter(p=>p.guardia===g); const P = pg.reduce((n,p)=>n+r[p.id].P,0), C = pg.reduce((n,p)=>n+r[p.id].cl,0); const TT = pg.reduce((n,p)=>n+r[p.id].T,0); return `<div class="stat"><div class="n">${C?Math.round(P*100/C):0} %</div><div class="l">Asistencia Guardia ${g} · ${porG[g]} clases de mañana${porGT[g]?` · ${porGT[g]} de tarde (${TT} asistencias)`:''}</div></div>`; }).join('')}</div>
   <div class="tabs noprint">${[['clases','Clases'],['resumen','Resumen por persona'],['eval','Evaluación del período']].map(([k,x])=>`<button class="${k===tab?'act':''}" onclick="UI.ef.tab='${k}';render()">${x}</button>`).join('')}</div>
   ${printHead('Educación física')}${cuerpo}${printFoot()}`;
 }
@@ -3337,47 +3368,47 @@ function gApilado(items, series, o={}){
   filasL.forEach((fl, j) => { const ly = T*2 + row*items.length + 14 + j*16; fl.forEach(({s, x}) => { svg += `<rect x="${x}" y="${ly-8}" width="10" height="10" fill="${s.c}"/><text x="${x+13}" y="${ly+1}" fill="${TXT2}" font-size="10">${esc(s.n)}</text>`; }); });
   return svg + '</svg>';
 }
-const SERIES_EF = () => [{k:'P', n:'presente', c:COL_P_EF}, ...MOT_EF.map(m=>({k:m[0], n:m[2], c:m[3]})), {k:'A', n:'ausente', c:COL_A_EF}];
+const SERIES_EF = () => [{k:'P', n:'presente (mañana)', c:COL_P_EF}, {k:'T', n:'turno tarde', c:COL_T_EF}, ...MOT_EF.map(m=>({k:m[0], n:m[2], c:m[3]})), {k:'A', n:'ausente', c:COL_A_EF}];
 
 /* ---------- Informes ---------- */
 function infEdFisica(c, ps){
-  const {cls, r, porG} = datEF(ps, c.desde, c.hasta); const gs = c.pid ? [persona(c.pid).guardia] : gsDe(c, ps); const meses = mesesEntre(c.desde, c.hasta);
-  const tot = ps.reduce((o,p)=>{ const x = r[p.id]; o.cl+=x.cl; o.P+=x.P; o.J+=x.J; o.A+=x.A; o.t+=x.tarde; return o; }, {cl:0,P:0,J:0,A:0,t:0});
+  const {cls, r, porG, porGT} = datEF(ps, c.desde, c.hasta); const gs = c.pid ? [persona(c.pid).guardia] : gsDe(c, ps); const meses = mesesEntre(c.desde, c.hasta);
+  const tot = ps.reduce((o,p)=>{ const x = r[p.id]; o.cl+=x.cl; o.P+=x.P; o.J+=x.J; o.A+=x.A; o.t+=x.tarde; o.T+=x.T; return o; }, {cl:0,P:0,J:0,A:0,t:0,T:0});
   const porGr = gs.map(g => { const pg = ps.filter(p=>p.guardia===g); const P = pg.reduce((n,p)=>n+r[p.id].P,0), C = pg.reduce((n,p)=>n+r[p.id].cl,0); return {g, pct: C?pct(P,C):0, n: porG[g]}; });
   const motT = {}; ps.forEach(p=>Object.entries(r[p.id].m).forEach(([k,v])=>motT[k]=(motT[k]||0)+v));
   const vals = ps.map(p=>valoracionEF(r[p.id]).t); const cuenta = t => vals.filter(x=>x===t).length;
   if (c.pid){ const p = ps[0], o = r[p.id], v = valoracionEF(o);
     const mis = cls.filter(k => k.regs?.[p.id] || guardiaEn(p,k.fecha)===k.guardia).sort((a,b)=>a.fecha.localeCompare(b.fecha));
-    return sec('Resumen', kpis([[o.cl,'Clases'],[o.P,'Presente'],[fP(o.pct),'Asistencia'],[o.J,'Justificadas'],[o.A,'Ausentes'],[o.tarde,'Llegadas tarde'],[v.t,'Valoración']]))
+    return sec('Resumen', kpis([[o.cl,'Clases (mañana)'],[o.P,'Presente'],[fP(o.pct),'Asistencia'],[o.J,'Justificadas'],[o.A,'Ausentes'],[o.T,'Turnos tarde'],[o.tot,'Total de actividad'],[v.t,'Valoración']]))
       + sec('Justificadas por motivo', `<div>${justTxt(o)||'Ninguna.'}</div>`)
       + (meses.length>1 ? sec('Asistencia por mes', graf('','', gBarrasV(meses.map(k=>({l:mesCorto(k), v:mis.filter(x=>x.fecha.startsWith(k) && x.regs?.[p.id]?.e==='P').length})), {w:600, h:200}))) : '')
-      + sec('Detalle de clases', tablaH(['Fecha','Guardia','Actividad','Estado','Observación'], mis.map(k=>{ const e = k.regs?.[p.id]; return [fmt(k.fecha), k.guardia, esc(k.actividad||''), !e||e.e==='A'?'<b>Ausente</b>':e.e==='P'?'Presente'+(e.tarde?' (tarde)':''):'Justificada: '+esc(MOT[e.m]?.n||''), esc(e?.obs||'')]; })));
+      + sec('Detalle de clases', tablaH(['Fecha','Turno','Guardia','Actividad','Estado','Observación'], mis.filter(k=>!esTarde(k) || k.regs?.[p.id]?.e==='P').map(k=>{ const e = k.regs?.[p.id]; return [fmt(k.fecha), TURNOS_EF[k.turno||'M'], k.guardia, esc(k.actividad||''), esTarde(k)?'Presente (opcional)':!e||e.e==='A'?'<b>Ausente</b>':e.e==='P'?'Presente'+(e.tarde?' (llegó tarde)':''):'Justificada: '+esc(MOT[e.m]?.n||''), esc(e?.obs||'')]; })));
   }
   return sec('Resumen ejecutivo', resumen([
-    cls.length ? `Se dictaron <b>${cls.length}</b> clases de educación física (${gs.map(g=>`G${g}: ${porG[g]}`).join(' · ')}).` : 'No hay clases cargadas en el período.',
+    cls.length ? `Se dictaron <b>${gs.reduce((n,g)=>n+porG[g],0)}</b> clases obligatorias de mañana (${gs.map(g=>`G${g}: ${porG[g]}`).join(' · ')})${gs.reduce((n,g)=>n+porGT[g],0)?` y <b>${gs.reduce((n,g)=>n+porGT[g],0)}</b> turnos tarde opcionales, con ${tot.T} asistencias`:''}.` : 'No hay clases cargadas en el período.',
     tot.cl ? `Asistencia general: <b>${fP(pct(tot.P,tot.cl))}</b> (${tot.P} presencias sobre ${tot.cl}). Justificadas: ${tot.J} · Ausentes: ${tot.A} · Llegadas tarde: ${tot.t}.` : '',
     porGr.length>1 && tot.cl ? `Mayor asistencia: <b>Guardia ${porGr.slice().sort((a,b)=>b.pct-a.pct)[0].g}</b>; menor: <b>Guardia ${porGr.slice().sort((a,b)=>a.pct-b.pct)[0].g}</b>.` : '',
     tot.cl ? `Valoración: ${cuenta('Buena')} buena(s), ${cuenta('Intermedia')} intermedia(s) y ${cuenta('Baja')} baja(s).` : ''
   ]))
-  + sec('Indicadores', kpis([[cls.length,'Clases dictadas'],[tot.cl?fP(pct(tot.P,tot.cl)):'—','Asistencia'],[tot.J,'Justificadas'],[tot.A,'Ausentes']]))
+  + sec('Indicadores', kpis([[gs.reduce((n,g)=>n+porG[g],0),'Clases de mañana'],[tot.cl?fP(pct(tot.P,tot.cl)):'—','Asistencia (mañana)'],[tot.T,'Asistencias turno tarde'],[tot.J,'Justificadas'],[tot.A,'Ausentes']]))
   + sec('Gráficos', `<div class="h-dos">${porGr.length>1?graf('Asistencia por guardia','% de presencias sobre clases', gBarrasV(porGr.map(x=>({l:'Guardia '+x.g, v:x.pct, c:COL_G[x.g]})), {fmt:fP, max:100, ejeFmt:v=>v+' %'})):''}
       ${graf('Justificadas por motivo','Cantidad de clases', gBarrasH(Object.entries(motT).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({l:MOT[k]?.n||k, v, c:MOT[k]?.col})), {w:380, L:180}))}</div>
       ${meses.length>1?graf('Asistencia por mes','% de presencias', gLineas(meses.map(mesCorto), gs.map(g=>({n:'Guardia '+g, c:COL_G[g], values:meses.map(k=>{ const fin = addD(addM(k+'-01',1),-1); const dd = datEF(ps.filter(p=>p.guardia===g), k+'-01', fin); const P = Object.values(dd.r).reduce((n,x)=>n+x.P,0), C = Object.values(dd.r).reduce((n,x)=>n+x.cl,0); return C?pct(P,C):0; })})), {fmt:fP}), leyendaG(gs)):''}`)
   + gs.map(g => { const pg = ps.filter(p=>p.guardia===g);
-      return sec(`Guardia ${g} – ${porG[g]} clases`, graf('Asistencia y justificadas por persona','', gApilado(pg.map(p=>({l:p.nombre, v:{P:r[p.id].P, A:r[p.id].A, ...r[p.id].m}})), SERIES_EF()))
-        + tablaH(['Apellido y nombre','Clases','Presente','%','Justificadas','Ausente','Tarde','Valoración'], pg.map(p=>{ const o = r[p.id]; return [esc(p.nombre),o.cl,`<b>${o.P}</b>`,o.cl?fP(o.pct):'',esc(justTxt(o)),o.A||'',o.tarde||'',valoracionEF(o).t]; }), {num:[1,2,3,5,6]})); }).join('')
-  + `<div class="h-def">Asistencia = clases presentes sobre las clases de su guardia en el período. Valoración: Buena ${cfgEF().buena} o más presentes, Intermedia ${cfgEF().inter} a ${cfgEF().buena-1}, Baja menos de ${cfgEF().inter}.</div>`;
+      return sec(`Guardia ${g} – ${porG[g]} clases de mañana${porGT[g]?` · ${porGT[g]} turnos tarde`:''}`, graf('Asistencia, turnos tarde y justificadas por persona','', gApilado(pg.map(p=>({l:p.nombre, v:{P:r[p.id].P, T:r[p.id].T, A:r[p.id].A, ...r[p.id].m}})), SERIES_EF()))
+        + tablaH(['Apellido y nombre','Clases','Presente','%','Justificadas','Ausente','Llegó tarde','Turnos tarde','Total','Valoración'], pg.map(p=>{ const o = r[p.id]; return [esc(p.nombre),o.cl,`<b>${o.P}</b>`,o.cl?fP(o.pct):'',esc(justTxt(o)),o.A||'',o.tarde||'',o.T||'',`<b>${o.tot}</b>`,valoracionEF(o).t]; }), {num:[1,2,3,5,6,7,8]})); }).join('')
+  + `<div class="h-def">Asistencia = clases de mañana (obligatorias) presentes sobre las clases de su guardia en el período. El turno tarde es opcional: suma en "Turnos tarde", en el total y en la valoración, pero no cuenta ausencias. Valoración (mañana + tarde): Buena ${cfgEF().buena} o más, Intermedia ${cfgEF().inter} a ${cfgEF().buena-1}, Baja menos de ${cfgEF().inter}.</div>`;
 }
 function infEFEval(c, ps){
-  const {cls, r, porG} = datEF(ps, c.desde, c.hasta); const ev = evalDe(c.desde, c.hasta) || {}; const k = cfgEF(); const gs = gsDe(c, ps);
+  const {cls, r, porG, porGT} = datEF(ps, c.desde, c.hasta); const ev = evalDe(c.desde, c.hasta) || {}; const k = cfgEF(); const gs = gsDe(c, ps);
   const dur = Math.max(0, ...gs.map(g=>porG[g]));
   const par = t => esc(t||'').split(/\n+/).filter(Boolean).map(x=>`<p style="margin:4px 0">${x}</p>`).join('') || '<p class="muted" style="margin:4px 0">—</p>';
   return `<div class="h-sec"><div style="text-align:center"><div style="font-size:19px;font-weight:800">Informe Evaluativo Mensual de Actividad Física</div><div style="font-size:15px;font-weight:700;margin-top:4px">Mes: ${esc(ev.titulo||'')}</div><div style="font-size:14px;margin-top:2px">Unidad Técnica: ${esc(ev.unidad||'Educación Física')}</div></div>
-    <p style="margin-top:12px"><b>Agente técnico:</b> ${esc(ev.agente||k.agente||'')}</p><p><b>Duración de la evaluación:</b> ${dur} clases por guardia.</p></div>`
+    <p style="margin-top:12px"><b>Agente técnico:</b> ${esc(ev.agente||k.agente||'')}</p><p><b>Duración de la evaluación:</b> ${dur} clases por guardia (turno mañana, obligatorio)${gs.some(g=>porGT[g])?'. Además se registraron turnos tarde opcionales':''}.</p></div>`
   + sec('Observaciones generales', par(ev.general) + gs.map(g=>`<p style="margin:6px 0"><b>Guardia ${g}:</b> ${esc(ev['g'+g]||'—')}</p>`).join(''))
-  + sec('Referencia de asistencia', `<div>La valoración de la asistencia es considerando las inasistencias justificadas consignadas en cada caso.</div><ul style="margin:6px 0"><li><span style="background:#d9ead3;padding:0 6px">ASISTENCIA BUENA</span>: ${k.buena} clases o más.</li><li><span style="background:#fff2cc;padding:0 6px">ASISTENCIA INTERMEDIA</span>: ${k.inter} a ${k.buena-1} clases.</li><li><span style="background:#fce5cd;padding:0 6px">ASISTENCIA BAJA</span>: 0 a ${k.inter-1} clases.</li></ul>`)
+  + sec('Referencia de asistencia', `<div>La valoración de la asistencia es considerando las inasistencias justificadas consignadas en cada caso. Los turnos tarde (opcionales) suman a las clases presentes.</div><ul style="margin:6px 0"><li><span style="background:#d9ead3;padding:0 6px">ASISTENCIA BUENA</span>: ${k.buena} clases o más.</li><li><span style="background:#fff2cc;padding:0 6px">ASISTENCIA INTERMEDIA</span>: ${k.inter} a ${k.buena-1} clases.</li><li><span style="background:#fce5cd;padding:0 6px">ASISTENCIA BAJA</span>: 0 a ${k.inter-1} clases.</li></ul>`)
   + gs.map(g => { const pg = ps.filter(p=>p.guardia===g);
-      return `<div class="h-sec"><h4>Guardia ${g}</h4><table class="ht"><thead><tr><th>NOMBRE</th><th class="n">${porG[g]} DÍAS</th><th>JUSTIFICADAS</th><th>OBSERVACIÓN</th></tr></thead><tbody>${pg.map(p=>{ const o = r[p.id], v = valoracionEF(o); return `<tr style="background:${v.c||'#fff'}"><td>${esc(p.nombre)}</td><td class="n"><b>${o.P}</b></td><td>${esc(justTxt(o))}${o.tarde?`${justTxt(o)?', ':''}${o.tarde} llegada(s) tarde`:''}</td><td>${esc((ev.obs||{})[p.id]||'')}</td></tr>`; }).join('')}</tbody></table></div>`; }).join('')
+      return `<div class="h-sec"><h4>Guardia ${g}</h4><table class="ht"><thead><tr><th>NOMBRE</th><th class="n">${porG[g]} DÍAS</th><th class="n">TURNO TARDE</th><th>JUSTIFICADAS</th><th>OBSERVACIÓN</th></tr></thead><tbody>${pg.map(p=>{ const o = r[p.id], v = valoracionEF(o); return `<tr style="background:${v.c||'#fff'}"><td>${esc(p.nombre)}</td><td class="n"><b>${o.P}</b></td><td class="n">${o.T||''}</td><td>${esc(justTxt(o))}${o.tarde?`${justTxt(o)?', ':''}${o.tarde} llegada(s) tarde`:''}</td><td>${esc((ev.obs||{})[p.id]||'')}</td></tr>`; }).join('')}</tbody></table></div>`; }).join('')
   + sec('Aspectos a reforzar', ev.reforzar ? `<ul style="margin:4px 0">${esc(ev.reforzar).split(/\n+/).filter(Boolean).map(x=>`<li>${x}</li>`).join('')}</ul>` : '<p class="muted">—</p>')
   + sec('Conclusión final', par(ev.conclusion))
   + (cls.length ? '' : `<div class="h-def">No hay clases cargadas entre el ${fmt(c.desde)} y el ${fmt(c.hasta)}.</div>`);
@@ -3420,7 +3451,7 @@ function descReg(col, d){
   if (col==='articulos') return `${ARTS[d.art]?.n||d.art} · ${nom} · ${d.inicio?fmt(d.inicio):''}`;
   if (col==='licencias') return `Licencia anual ${d.periodo} · ${nom}`;
   if (col==='talleres') return `Taller ${d.tema} · ${nom} · ${fmt(d.desde)}`;
-  if (col==='clasesEF') return `Clase de educación física · Guardia ${d.guardia} · ${fmt(d.fecha)}`;
+  if (col==='clasesEF') return `Clase de educación física (${TURNOS_EF[d.turno||'M'].toLowerCase()}) · Guardia ${d.guardia} · ${fmt(d.fecha)}`;
   if (col==='novedades') return `Novedad · ${fmt(d.fecha)} · ${String(d.texto||'').slice(0,60)}`;
   return `${NOMBRES_COL[col]||col}${nom?' · '+nom:''}${d.fecha?' · '+fmt(d.fecha):''}`;
 }
@@ -3907,7 +3938,7 @@ const CLAVES_DUP = {
   otorgados:      {t:'Francos de jefatura', k:x=>[x.personaId,x.fecha,nt(x.motivo)], d:x=>fmt(x.fecha)},
   novedades:      {t:'Novedades', k:x=>[x.fecha,x.guardia||'',nt(x.texto)], d:x=>`${fmt(x.fecha)} ${String(x.texto||'').slice(0,40)}`, sinP:true},
   cambios:        {t:'Cambios de guardia', k:x=>[x.personaId,x.conId,x.fecha], d:x=>fmt(x.fecha)},
-  clasesEF:       {t:'Clases de educación física', k:x=>[x.guardia,x.fecha], d:x=>`Guardia ${x.guardia} ${fmt(x.fecha)}`, sinP:true}
+  clasesEF:       {t:'Clases de educación física', k:x=>[x.guardia,x.fecha,x.turno||'M'], d:x=>`Guardia ${x.guardia} ${fmt(x.fecha)} ${TURNOS_EF[x.turno||'M']}`, sinP:true}
 };
 const lleno = v => !(v==null || v==='' || v===false || (Array.isArray(v)&&!v.length) || (typeof v==='object' && !Array.isArray(v) && !Object.keys(v).length));
 function puntaje(col, x){
