@@ -5,7 +5,7 @@
 > Primera versión armada por Claude Code a partir del código y los commits. El porcentaje es una estimación: corregilo si no coincide.
 
 **Autor:** Maldonado Jorge Matias
-**Última actualización:** 11/12/2026
+**Última actualización:** 13/12/2026
 
 ## Descripción
 Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licencias, talleres y más. Funciona sin internet y sincroniza con una base en línea en Supabase.
@@ -14,11 +14,10 @@ Sistema de gestión de personal de ETAC: guardias, francos, horas extras, licenc
 **80 %** · **Fase 6 — Roles por guardia y solicitudes de borrado.**
 
 ## Último trabajo hecho
-- Educación física: el cambio de guardia ahora se justifica solo.
-- Si la planilla de asistencia dice CG, la clase de su guardia no le cuenta en contra.
-- La clase que hizo en la otra guardia le suma en su estadística.
-- Al cambiar la fecha o la guardia en el formulario, las justificaciones se recalculan.
-- Versión de la app subida a v5.8.
+- Se sumó el registro anónimo de uso para el Panel JMM: visitas, errores, dispositivo y horario.
+- No guarda datos personales: solo un código al azar por dispositivo.
+- Si no hay internet, la visita no se registra y la app funciona igual.
+- Versión de la app subida para que los celulares tomen el cambio.
 
 ## Pendientes
 - [ ] Ejecutar en Supabase el archivo 3_roles_por_guardia.sql.
